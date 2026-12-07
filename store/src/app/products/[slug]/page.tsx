@@ -80,9 +80,13 @@ export default function ProductPage() {
           {category && <Badge tone="brand">{category.emoji} {category.name}</Badge>}
           <h1 className="mt-3 font-display text-3xl font-extrabold leading-tight tracking-tight md:text-4xl">{product.name}</h1>
           <div className="mt-2 flex items-center gap-2 text-sm">
-            <Star className="h-4 w-4 fill-gold text-gold" aria-hidden />
-            <span className="font-bold">{product.rating}</span>
-            <button type="button" onClick={() => { setTab('Reviews'); document.getElementById('tabs')?.scrollIntoView({ behavior: 'smooth' }); }} className="text-muted-foreground underline-offset-2 hover:underline">({product.reviewCount} reviews)</button>
+            {product.reviewCount > 0 && (
+              <>
+                <Star className="h-4 w-4 fill-gold text-gold" aria-hidden />
+                <span className="font-bold">{product.rating}</span>
+              </>
+            )}
+            <button type="button" onClick={() => { setTab('Reviews'); document.getElementById('tabs')?.scrollIntoView({ behavior: 'smooth' }); }} className="text-muted-foreground underline-offset-2 hover:underline">{product.reviewCount > 0 ? `(${product.reviewCount} reviews)` : 'No reviews yet'}</button>
             <span className="text-muted-foreground">· {product.unit}</span>
           </div>
           <PriceTag size="lg" className="mt-5" price={price} previousPrice={previous} />
@@ -144,7 +148,7 @@ export default function ProductPage() {
           )}
           {tab === 'Reviews' && (
             <div className="flex items-center gap-6">
-              <div className="text-center"><p className="font-display text-5xl font-extrabold">{product.rating}</p><div className="mt-1 flex justify-center">{Array.from({ length: 5 }, (_, i) => <Star key={i} className={cn('h-4 w-4', i < Math.round(product.rating) ? 'fill-gold text-gold' : 'text-border')} aria-hidden />)}</div><p className="mt-1 text-xs text-muted-foreground">{product.reviewCount} reviews</p></div>
+              {product.reviewCount > 0 && <div className="text-center"><p className="font-display text-5xl font-extrabold">{product.rating}</p><div className="mt-1 flex justify-center">{Array.from({ length: 5 }, (_, i) => <Star key={i} className={cn('h-4 w-4', i < Math.round(product.rating) ? 'fill-gold text-gold' : 'text-border')} aria-hidden />)}</div><p className="mt-1 text-xs text-muted-foreground">{product.reviewCount} reviews</p></div>}
               <p className="text-sm text-muted-foreground">Customer reviews will be listed here once the reviews module is connected.</p>
             </div>
           )}

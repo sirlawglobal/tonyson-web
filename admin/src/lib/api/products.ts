@@ -1,7 +1,7 @@
+/** Product management against the real API (API_CONTRACT 4.3). Every mutation is audited server-side. */
 import type { Paginated, Product, ProductStatus } from '@sirlawglobal/contracts';
-import { availableStock, formatNaira } from '@sirlawglobal/contracts';
-import { ApiError, audit, byNewest, db, nowIso, paginate, simulate, uid } from './db';
-import { syncCategoryCounts } from './categories';
+import { availableStock } from '@sirlawglobal/contracts';
+import { http } from './client';
 
 export interface AdminProductFilter {
   q?: string;
@@ -23,106 +23,33 @@ export function stockState(p: Product): 'IN' | 'LOW' | 'OUT' {
   return a <= 0 ? 'OUT' : a <= p.lowStockThreshold ? 'LOW' : 'IN';
 }
 
+/** Builds a query string, leaving out empty values. */
+export function queryString(params: Record<string, string | number | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') sp.set(key, String(value));
+  const s = sp.toString();
+  return s ? `?${s}` : '';
+}
+
 export function listAdminProducts(filter: AdminProductFilter = {}, page = 1, pageSize = 15): Promise<Paginated<Product>> {
-  return simulate(() => {
-    const q = filter.q?.trim().toLowerCase();
-    const rows = byNewest(db.products).filter(
-      (p) =>
-        (!filter.categoryId || p.categoryId === filter.categoryId) &&
-        (!filter.status || filter.status === 'ALL' || p.status === filter.status) &&
-        (!filter.stock || filter.stock === 'ALL' || stockState(p) === filter.stock) &&
-        (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)),
-    );
-    return paginate(rows, page, pageSize);
-  });
+  return http.get<Paginated<Product>>(`/admin/products${queryString({ q: filter.q?.trim(), categoryId: filter.categoryId, status: filter.status, stock: filter.stock, page, pageSize })}`);
 }
 
-export function getAdminProduct(id: string): Promise<Product> {
-  return simulate(() => {
-    const p = db.products.find((x) => x.id === id);
-    if (!p) throw new ApiError('Product not found', 404);
-    return JSON.parse(JSON.stringify(p)) as Product;
-  });
-}
+export const getAdminProduct = (id: string): Promise<Product> => http.get<Product>(`/admin/products/${encodeURIComponent(id)}`);
 
-function assertUnique(input: { sku: string; slug: string }, ignoreId?: string) {
-  if (db.products.some((p) => p.sku === input.sku && p.id !== ignoreId)) throw new ApiError(`SKU ${input.sku} is already in use.`, 409);
-  if (db.products.some((p) => p.slug === input.slug && p.id !== ignoreId)) throw new ApiError('That slug is already in use.', 409);
-}
+export const createProduct = (input: ProductInput): Promise<Product> => http.post<Product>('/admin/products', withDerivedStock(input));
 
-export function createProduct(raw: ProductInput): Promise<Product> {
-  return simulate(() => {
-    const input = withDerivedStock(raw);
-    assertUnique(input);
-    const now = nowIso();
-    const p: Product = { ...input, id: uid('prd'), reservedStock: 0, rating: 0, reviewCount: 0, createdAt: now, updatedAt: now };
-    db.products.unshift(p);
-    syncCategoryCounts();
-    audit('product.created', p.name, `SKU ${p.sku}`);
-    return p;
-  });
-}
+/**
+ * Saves a product. Pass the `updatedAt` the form was loaded with: if someone else saved in between, the API answers
+ * 409 and nothing is overwritten. Stock quantities are not changed here (use Inventory).
+ */
+export const updateProduct = (id: string, input: ProductInput, loadedUpdatedAt?: string): Promise<Product> =>
+  http.put<Product>(`/admin/products/${encodeURIComponent(id)}`, withDerivedStock(input), loadedUpdatedAt ? { headers: { 'If-Match': loadedUpdatedAt } } : undefined);
 
-export function updateProduct(id: string, raw: ProductInput): Promise<Product> {
-  return simulate(() => {
-    const input = withDerivedStock(raw);
-    const p = db.products.find((x) => x.id === id);
-    if (!p) throw new ApiError('Product not found', 404);
-    assertUnique(input, id);
-    if (p.price !== input.price) audit('product.price_changed', p.name, `${formatNaira(p.price)} → ${formatNaira(input.price)}`);
-    if (p.status !== input.status) audit('product.status_changed', p.name, `${p.status} → ${input.status}`);
-    if (p.stock !== input.stock) audit('inventory.adjusted', p.name, `${p.stock} → ${input.stock}`);
-    Object.assign(p, input, { updatedAt: nowIso() });
-    syncCategoryCounts();
-    return JSON.parse(JSON.stringify(p)) as Product;
-  });
-}
+export const setProductStatus = (id: string, status: ProductStatus): Promise<void> => http.patch<void>(`/admin/products/${encodeURIComponent(id)}/status`, { status });
 
-export function setProductStatus(id: string, status: ProductStatus): Promise<void> {
-  return simulate(() => {
-    const p = db.products.find((x) => x.id === id);
-    if (!p) throw new ApiError('Product not found', 404);
-    audit('product.status_changed', p.name, `${p.status} → ${status}`);
-    p.status = status;
-    p.updatedAt = nowIso();
-  });
-}
+/** Soft delete: the product disappears and its slug and SKU can be reused; past orders keep their reference. */
+export const deleteProduct = (id: string): Promise<void> => http.delete<void>(`/admin/products/${encodeURIComponent(id)}`);
 
-export function deleteProduct(id: string): Promise<void> {
-  return simulate(() => {
-    const p = db.products.find((x) => x.id === id);
-    if (!p) throw new ApiError('Product not found', 404);
-    if (db.orders.some((o) => o.items.some((i) => i.productId === id)))
-      throw new ApiError('This product appears on past orders, so it cannot be deleted. Archive it instead.', 409);
-    db.products = db.products.filter((x) => x.id !== id);
-    syncCategoryCounts();
-    audit('product.deleted', p.name, `SKU ${p.sku}`);
-  });
-}
-
-export function duplicateProduct(id: string): Promise<Product> {
-  return simulate(() => {
-    const src = db.products.find((x) => x.id === id);
-    if (!src) throw new ApiError('Product not found', 404);
-    const now = nowIso();
-    const suffix = uid('c').slice(-4);
-    const copy: Product = {
-      ...JSON.parse(JSON.stringify(src)),
-      id: uid('prd'),
-      name: `${src.name} (copy)`,
-      slug: `${src.slug}-copy-${suffix}`,
-      sku: `${src.sku}-C${suffix}`.toUpperCase(),
-      status: 'DRAFT',
-      reservedStock: 0,
-      rating: 0,
-      reviewCount: 0,
-      createdAt: now,
-      updatedAt: now,
-    };
-    copy.variants = copy.variants.map((v) => ({ ...v, id: uid('var'), sku: `${v.sku}-C${suffix}`.toUpperCase() }));
-    db.products.unshift(copy);
-    syncCategoryCounts();
-    audit('product.created', copy.name, `Duplicated from ${src.name}`);
-    return copy;
-  });
-}
+/** A DRAFT copy with a new slug and SKU and no stock. */
+export const duplicateProduct = (id: string): Promise<Product> => http.post<Product>(`/admin/products/${encodeURIComponent(id)}/duplicate`);

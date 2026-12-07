@@ -26,9 +26,9 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
 
 const CHANNELS: { key: keyof NotificationPreferences; label: string; hint: string }[] = [
   { key: 'inApp', label: 'In-app', hint: 'Shown in this notification centre' },
-  { key: 'push', label: 'Push notifications', hint: 'On your phone or browser' },
-  { key: 'email', label: 'Email', hint: 'Receipts and updates' },
-  { key: 'sms', label: 'SMS', hint: 'Delivery alerts by text' },
+  { key: 'push', label: 'Push notifications', hint: 'Not available yet (this switch has no effect today)' },
+  { key: 'email', label: 'Email', hint: 'Payment, delivery and refund updates' },
+  { key: 'sms', label: 'SMS', hint: 'Not available yet (this switch has no effect today)' },
 ];
 const TOPICS: { key: keyof NotificationPreferences; label: string; hint: string }[] = [
   { key: 'orderUpdates', label: 'Order updates', hint: 'Payment, packing and delivery status' },

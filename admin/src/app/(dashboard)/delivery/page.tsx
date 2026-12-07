@@ -8,10 +8,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { formatNaira, type DeliveryZone, type Order } from '@sirlawglobal/contracts';
+import { formatNaira, type DeliveryZone, type Order, type Rider } from '@sirlawglobal/contracts';
 import { deleteRider, deleteZone, listAssignments, listRiders, listZones, saveRider, saveZone } from '@/lib/api/delivery';
 import { assignRider } from '@/lib/api/orders';
-import type { Rider } from '@/lib/api';
 import { useRole } from '@/lib/role-context';
 import { RequirePermission } from '@/components/shell';
 import { PageHeader } from '@/components/page-header';
@@ -160,7 +159,10 @@ function RiderDialog({ rider, open, onClose, zones }: { rider: Rider | null; ope
         <Field label="Name" htmlFor="rider-name" error={errors.name?.message}><Input id="rider-name" aria-invalid={!!errors.name} {...register('name')} /></Field>
         <Field label="Phone" htmlFor="rider-phone" error={errors.phone?.message}><Input id="rider-phone" type="tel" aria-invalid={!!errors.phone} {...register('phone')} /></Field>
         <Field label="Status" htmlFor="rider-status">
-          <Select id="rider-status" {...register('status')}>{RIDER_STATUS.map((s) => <option key={s} value={s}>{riderLabel(s)}</option>)}</Select>
+          <Select id="rider-status" {...register('status')}>
+            {RIDER_STATUS.filter((s) => s !== 'ON_DELIVERY' || rider?.status === 'ON_DELIVERY').map((s) => <option key={s} value={s}>{riderLabel(s)}</option>)}
+          </Select>
+          {rider?.status === 'ON_DELIVERY' && <p className="mt-1 text-xs text-muted-foreground">This rider has orders out for delivery, so the status follows them until they are delivered.</p>}
         </Field>
         <fieldset>
           <legend className="mb-1 text-xs font-medium">Zones served</legend>
@@ -222,7 +224,7 @@ function RidersTab({ canManage }: { canManage: boolean }) {
 }
 
 /* ----------------------------- Assignments ----------------------------- */
-function AssignmentsTab({ canManage }: { canManage: boolean }) {
+function AssignmentsTab({ canAssign }: { canAssign: boolean }) {
   const qc = useQueryClient();
   const orders = useQuery({ queryKey: ['assignments'], queryFn: listAssignments });
   const riders = useQuery({ queryKey: ['riders'], queryFn: listRiders });
@@ -242,20 +244,21 @@ function AssignmentsTab({ canManage }: { canManage: boolean }) {
     {
       key: 'rider', header: 'Rider',
       cell: (o) => (
-        <Select aria-label={`Rider for ${o.number}`} className="h-8 w-44 text-xs" value={o.riderId ?? ''} disabled={!canManage || assign.isPending} onChange={(e) => assign.mutate({ id: o.id, rider: e.target.value || null })}>
-          <option value="">Unassigned</option>
-          {riders.data?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        <Select aria-label={`Rider for ${o.number}`} className="h-8 w-44 text-xs" value={o.riderId ?? ''} disabled={!canAssign || assign.isPending} onChange={(e) => assign.mutate({ id: o.id, rider: e.target.value || null })}>
+          <option value="" disabled={o.status === 'OUT_FOR_DELIVERY'}>Unassigned</option>
+          {riders.data?.filter((r) => r.id === o.riderId || (r.status !== 'OFF_DUTY' && (!!o.address.zoneId && r.zoneIds.includes(o.address.zoneId)))).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </Select>
       ),
     },
   ];
 
-  return <DataTable caption="Delivery assignments" columns={columns} rows={orders.data} rowKey={(o) => o.id} loading={orders.isLoading} error={orders.error} onRetry={() => orders.refetch()} skeletonRows={5} emptyTitle="Nothing to dispatch" emptyDescription="Orders ready for dispatch or out for delivery appear here." />;
+  return <DataTable caption="Delivery assignments" columns={columns} rows={orders.data} rowKey={(o) => o.id} loading={orders.isLoading} error={orders.error} onRetry={() => orders.refetch()} skeletonRows={5} emptyTitle="Nothing to dispatch" emptyDescription="Orders ready for dispatch or out for delivery appear here. Packed orders get their rider from the order page." />;
 }
 
 function Delivery() {
   const { can } = useRole();
   const canManage = can('delivery.manage');
+  const canAssign = can('orders.process');
   const [tab, setTab] = useState<Tab>('zones');
   return (
     <div className="space-y-4">
@@ -264,7 +267,7 @@ function Delivery() {
         <Tabs<Tab> className="px-3" value={tab} onChange={setTab} tabs={[{ value: 'zones', label: 'Zones' }, { value: 'riders', label: 'Riders' }, { value: 'assignments', label: 'Assignments' }]} />
         {tab === 'zones' && <ZonesTab canManage={canManage} />}
         {tab === 'riders' && <RidersTab canManage={canManage} />}
-        {tab === 'assignments' && <AssignmentsTab canManage={canManage} />}
+        {tab === 'assignments' && <AssignmentsTab canAssign={canAssign} />}
       </Card>
     </div>
   );

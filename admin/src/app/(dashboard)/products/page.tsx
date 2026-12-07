@@ -152,7 +152,7 @@ function Products() {
         onClose={() => setToDelete(null)}
         onConfirm={() => toDelete && del.mutate(toDelete.id)}
         title="Delete product?"
-        description={`“${toDelete?.name}” will be permanently removed. Products on past orders can’t be deleted; archive them instead.`}
+        description={`“${toDelete?.name}” will be removed from the store and the catalogue. Past orders keep their record of it. To hide it without deleting, archive it instead.`}
         confirmLabel="Delete"
         destructive
         loading={del.isPending}

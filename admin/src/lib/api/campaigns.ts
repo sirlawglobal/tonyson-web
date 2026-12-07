@@ -1,15 +1,10 @@
 import { z } from 'zod';
-import type { Banner, Campaign } from '@sirlawglobal/contracts';
-import { ApiError, audit, db, simulate, uid } from './db';
+import { CAMPAIGN_TRANSITIONS, type Banner, type Campaign } from '@sirlawglobal/contracts';
+import { http } from './client';
 
 export type CampaignStatus = Campaign['status'];
-/** Allowed status moves in the UI. The backend is the authority later. */
-export const CAMPAIGN_TRANSITIONS: Record<CampaignStatus, CampaignStatus[]> = {
-  DRAFT: ['SCHEDULED', 'ACTIVE'],
-  SCHEDULED: ['ACTIVE', 'DRAFT'],
-  ACTIVE: ['ENDED'],
-  ENDED: [],
-};
+/** Allowed status moves (the server enforces the same table). */
+export { CAMPAIGN_TRANSITIONS };
 
 export const CampaignInput = z
   .object({
@@ -21,49 +16,23 @@ export const CampaignInput = z
   .refine((v) => v.endsAt >= v.startsAt, { path: ['endsAt'], message: 'End must be on or after start' });
 export type CampaignInput = z.input<typeof CampaignInput>;
 
-export function listCampaigns(): Promise<Campaign[]> {
-  return simulate(() => [...db.campaigns].sort((a, b) => b.startsAt.localeCompare(a.startsAt)));
+/** Campaigns against the real API (API_CONTRACT 4.10). `reach` stays 0 until messages are really delivered. */
+export const listCampaigns = (): Promise<Campaign[]> => http.get<Campaign[]>('/admin/campaigns');
+
+/**
+ * Creates (no id) or updates a campaign. The dates are plain days (yyyy-mm-dd): the server reads them as whole Lagos days.
+ * Pass the campaign's `updatedAt` when editing so a concurrent change is a 409 instead of a silent overwrite.
+ */
+export function saveCampaign(v: z.output<typeof CampaignInput>, id?: string, loadedUpdatedAt?: string): Promise<Campaign> {
+  const body = { name: v.name, channel: v.channel, startsAt: v.startsAt, endsAt: v.endsAt };
+  return id
+    ? http.put<Campaign>(`/admin/campaigns/${encodeURIComponent(id)}`, body, loadedUpdatedAt ? { headers: { 'If-Match': loadedUpdatedAt } } : undefined)
+    : http.post<Campaign>('/admin/campaigns', body);
 }
 
-export function saveCampaign(v: z.output<typeof CampaignInput>, id?: string): Promise<Campaign> {
-  return simulate(() => {
-    const startsAt = new Date(`${v.startsAt}T00:00:00.000Z`).toISOString();
-    const endsAt = new Date(`${v.endsAt}T23:59:59.000Z`).toISOString();
-    if (id) {
-      const c = db.campaigns.find((x) => x.id === id);
-      if (!c) throw new ApiError('Campaign not found.', 404);
-      Object.assign(c, { name: v.name, channel: v.channel, startsAt, endsAt });
-      audit('campaign.updated', c.name);
-      return c;
-    }
-    const c: Campaign = { id: uid('cp'), name: v.name, channel: v.channel, startsAt, endsAt, status: 'DRAFT', reach: 0 };
-    db.campaigns.unshift(c);
-    audit('campaign.created', c.name);
-    return c;
-  });
-}
+export const setCampaignStatus = (id: string, status: CampaignStatus): Promise<Campaign> => http.post<Campaign>(`/admin/campaigns/${encodeURIComponent(id)}/status`, { status });
 
-export function setCampaignStatus(id: string, status: CampaignStatus): Promise<Campaign> {
-  return simulate(() => {
-    const c = db.campaigns.find((x) => x.id === id);
-    if (!c) throw new ApiError('Campaign not found.', 404);
-    if (!CAMPAIGN_TRANSITIONS[c.status].includes(status)) throw new ApiError(`Cannot move a ${c.status.toLowerCase()} campaign to ${status.toLowerCase()}.`, 409);
-    const from = c.status;
-    c.status = status;
-    if (status === 'ACTIVE' && c.reach === 0) c.reach = 1000 + Math.round(Math.random() * 8000);
-    audit('campaign.status_changed', c.name, `${from} → ${status}`);
-    return c;
-  });
-}
-
-export function deleteCampaign(id: string): Promise<void> {
-  return simulate(() => {
-    const i = db.campaigns.findIndex((x) => x.id === id);
-    if (i < 0) throw new ApiError('Campaign not found.', 404);
-    const [c] = db.campaigns.splice(i, 1);
-    audit('campaign.deleted', c.name);
-  });
-}
+export const deleteCampaign = (id: string): Promise<void> => http.delete<void>(`/admin/campaigns/${encodeURIComponent(id)}`);
 
 /* --------------------------------- Banners -------------------------------- */
 export const GRADIENT_PRESETS = [
@@ -86,43 +55,21 @@ export const BannerInput = z.object({
 });
 export type BannerInput = z.input<typeof BannerInput>;
 
-export function listBanners(): Promise<Banner[]> {
-  return simulate(() => [...db.banners]);
+/** Banners come from the real API (API_CONTRACT 4.10). */
+export const listBanners = (): Promise<Banner[]> => http.get<Banner[]>('/admin/banners');
+
+/**
+ * Creates (no id) or updates a banner. `endsAt` from the date input (yyyy-mm-dd) means "through the end of that day".
+ * Pass the banner's `updatedAt` when editing so a concurrent change is a 409 instead of a silent overwrite.
+ */
+export function saveBanner(v: z.output<typeof BannerInput>, id?: string, loadedUpdatedAt?: string): Promise<Banner> {
+  const endsAt = v.endsAt ? new Date(`${v.endsAt}T23:59:59.000Z`).toISOString() : undefined;
+  const body = { ...v, endsAt };
+  return id
+    ? http.put<Banner>(`/admin/banners/${encodeURIComponent(id)}`, body, loadedUpdatedAt ? { headers: { 'If-Match': loadedUpdatedAt } } : undefined)
+    : http.post<Banner>('/admin/banners', body);
 }
 
-export function saveBanner(v: z.output<typeof BannerInput>, id?: string): Promise<Banner> {
-  return simulate(() => {
-    const endsAt = v.endsAt ? new Date(`${v.endsAt}T23:59:59.000Z`).toISOString() : undefined;
-    if (id) {
-      const b = db.banners.find((x) => x.id === id);
-      if (!b) throw new ApiError('Banner not found.', 404);
-      Object.assign(b, { ...v, endsAt });
-      audit('banner.updated', b.title);
-      return b;
-    }
-    const b: Banner = { id: uid('b'), ...v, endsAt };
-    db.banners.push(b);
-    audit('banner.created', b.title);
-    return b;
-  });
-}
+export const moveBanner = (id: string, direction: -1 | 1): Promise<Banner[]> => http.post<Banner[]>(`/admin/banners/${encodeURIComponent(id)}/move`, { direction });
 
-export function moveBanner(id: string, dir: -1 | 1): Promise<Banner[]> {
-  return simulate(() => {
-    const i = db.banners.findIndex((x) => x.id === id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= db.banners.length) return [...db.banners];
-    [db.banners[i], db.banners[j]] = [db.banners[j], db.banners[i]];
-    audit('banner.reordered', db.banners[j].title);
-    return [...db.banners];
-  });
-}
-
-export function deleteBanner(id: string): Promise<void> {
-  return simulate(() => {
-    const i = db.banners.findIndex((x) => x.id === id);
-    if (i < 0) throw new ApiError('Banner not found.', 404);
-    const [b] = db.banners.splice(i, 1);
-    audit('banner.deleted', b.title);
-  });
-}
+export const deleteBanner = (id: string): Promise<void> => http.delete<void>(`/admin/banners/${encodeURIComponent(id)}`);

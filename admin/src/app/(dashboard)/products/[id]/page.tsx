@@ -21,7 +21,7 @@ function EditProduct({ id }: { id: string }) {
   const { can } = useRole();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['products', 'detail', id], queryFn: () => getAdminProduct(id) });
   const save = useMutation({
-    mutationFn: (v: Parameters<typeof updateProduct>[1]) => updateProduct(id, v),
+    mutationFn: (v: Parameters<typeof updateProduct>[1]) => updateProduct(id, v, data?.updatedAt),
     onSuccess: (p) => {
       toast.success('Changes saved', { description: p.name });
       for (const k of ['products', 'categories', 'inventory', 'dashboard']) qc.invalidateQueries({ queryKey: [k] });

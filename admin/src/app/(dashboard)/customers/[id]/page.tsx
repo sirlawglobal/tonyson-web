@@ -65,8 +65,8 @@ function Detail({ id }: { id: string }) {
     );
   }
 
-  const { customer: c, orders, points, referrals } = data;
-  const canManage = can('staff.manage') || can('settings.manage');
+  const { customer: c, orders } = data;
+  const canManage = can('staff.manage');
 
   return (
     <div className="space-y-4">
@@ -116,44 +116,12 @@ function Detail({ id }: { id: string }) {
         </Card>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader><CardTitle>Reward points</CardTitle></CardHeader>
-          <CardContent>
-            <p className="text-2xl font-semibold tabular-nums">{points.balance.toLocaleString('en-NG')} pts</p>
-            <p className="text-xs text-muted-foreground">{points.lifetimeEarned.toLocaleString('en-NG')} earned in total</p>
-            {points.ledger.length > 0 ? (
-              <ul className="mt-3 divide-y divide-border text-sm">
-                {points.ledger.map((e) => (
-                  <li key={e.id} className="flex items-center justify-between gap-3 py-1.5">
-                    <span className="min-w-0 truncate">{e.description}<span className="ml-2 text-xs text-muted-foreground">{formatDate(e.createdAt)}</span></span>
-                    <span className={e.points < 0 ? 'tabular-nums text-danger' : 'tabular-nums text-success'}>{e.points > 0 ? '+' : ''}{e.points}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-3 text-sm text-muted-foreground">No points activity yet.</p>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>Referrals</CardTitle></CardHeader>
-          <CardContent>
-            {referrals.length > 0 ? (
-              <ul className="divide-y divide-border text-sm">
-                {referrals.map((r) => (
-                  <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
-                    <span className="min-w-0 truncate">{r.friend}<span className="ml-2 text-xs text-muted-foreground">{formatDate(r.createdAt)}</span></span>
-                    <Badge variant={r.status === 'REWARDED' ? 'success' : r.status === 'QUALIFIED' ? 'info' : 'neutral'}>{r.status.charAt(0) + r.status.slice(1).toLowerCase()}</Badge>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">This customer has not referred anyone.</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <Card>
+        <CardHeader><CardTitle>Reward points and referrals</CardTitle></CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">Points and referrals will show here once the rewards programme is switched on for customers.</p>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>Order history</CardTitle></CardHeader>
@@ -176,7 +144,7 @@ function Detail({ id }: { id: string }) {
         loading={mutation.isPending}
         destructive
         title={`Suspend ${c.name}?`}
-        description="They will be unable to place new orders until reactivated. Existing orders are not affected."
+        description="They will be signed out of the store and unable to place orders until reactivated. Orders already placed continue."
         confirmLabel="Suspend"
       />
     </div>

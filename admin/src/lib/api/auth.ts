@@ -1,7 +1,6 @@
 /**
  * Staff authentication against the real API (API_CONTRACT 3.1, /admin/auth/*).
- * The role comes from the server only: the old dev role switcher is gone (it survives behind NEXT_PUBLIC_DEV_TOOLS
- * as a UI-preview toy that cannot grant anything, because the API enforces every permission itself).
+ * The role comes from the server only (there is no role switcher), and the API enforces every permission itself.
  */
 import type { AuthResponse, LoginInput, User } from '@sirlawglobal/contracts';
 import { http, refreshSession, session } from './client';

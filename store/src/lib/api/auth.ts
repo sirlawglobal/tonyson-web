@@ -5,7 +5,7 @@
 import type { AuthResponse, LoginInput, ProfileInput, RegisterInput, User } from '@sirlawglobal/contracts';
 import { http, refreshSession, session } from './client';
 
-/** Last user the API told us about. Lets code that is not async (the mock order functions) know who is signed in. */
+/** Last user the API told us about. Lets code that is not async know who is signed in. */
 let cachedUser: User | null = null;
 export const getCachedUser = (): User | null => cachedUser;
 

@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { ORDER_STATUS_LABEL, ORDER_TRANSITIONS, formatNaira, type OrderStatus } from '@sirlawglobal/contracts';
-import { assignRider, cancelOrder, getOrder, updateOrderStatus } from '@/lib/api/orders';
+import { STAFF_STEPS, assignRider, cancelOrder, getOrder, updateOrderStatus } from '@/lib/api/orders';
 import { listRiders } from '@/lib/api/delivery';
 import { useRole } from '@/lib/role-context';
 import { RequirePermission } from '@/components/shell';
@@ -26,7 +26,6 @@ function OrderDetail({ id }: { id: string }) {
   const { can } = useRole();
   const qc = useQueryClient();
   const order = useQuery({ queryKey: ['orders', 'detail', id], queryFn: () => getOrder(id) });
-  const riders = useQuery({ queryKey: ['riders'], queryFn: listRiders });
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
@@ -35,9 +34,10 @@ function OrderDetail({ id }: { id: string }) {
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['orders'] });
     qc.invalidateQueries({ queryKey: ['dashboard'] });
-    qc.invalidateQueries({ queryKey: ['riders'] });
-    qc.invalidateQueries({ queryKey: ['assignments'] });
-    qc.invalidateQueries({ queryKey: ['payments'] });
+    qc.invalidateQueries({ queryKey: ['customers'] });
+    qc.invalidateQueries({ queryKey: ['customer'] });
+    qc.invalidateQueries({ queryKey: ['inventory'] });
+    qc.invalidateQueries({ queryKey: ['audit'] });
   };
   const onError = (e: Error) => toast.error(e.message);
 
@@ -46,14 +46,15 @@ function OrderDetail({ id }: { id: string }) {
     onSuccess: (o) => { toast.success(`Order marked ${ORDER_STATUS_LABEL[o.status]}`); setPending(null); refresh(); },
     onError: (e: Error) => { setPending(null); onError(e); },
   });
+  const riders = useQuery({ queryKey: ['riders'], queryFn: listRiders, enabled: can('delivery.read') });
+  const assign = useMutation({
+    mutationFn: (riderId: string | null) => assignRider(id, riderId),
+    onSuccess: (o) => { toast.success(o.riderId ? 'Rider assigned' : 'Rider removed'); refresh(); qc.invalidateQueries({ queryKey: ['riders'] }); qc.invalidateQueries({ queryKey: ['assignments'] }); },
+    onError,
+  });
   const cancel = useMutation({
     mutationFn: (r: string) => cancelOrder(id, r),
     onSuccess: () => { toast.success('Order cancelled'); setCancelOpen(false); setReason(''); refresh(); },
-    onError,
-  });
-  const rider = useMutation({
-    mutationFn: (rid: string | null) => assignRider(id, rid),
-    onSuccess: () => { toast.success('Rider updated'); refresh(); },
     onError,
   });
 
@@ -62,9 +63,9 @@ function OrderDetail({ id }: { id: string }) {
 
   const o = order.data;
   const canProcess = can('orders.process');
-  const next = ORDER_TRANSITIONS[o.status].filter((s) => s !== 'CANCELLED');
+  // Staff only move an order along fulfilment. Payment results and refunds are not set by hand (they come from the payment path).
+  const next = ORDER_TRANSITIONS[o.status].filter((s) => STAFF_STEPS.includes(s));
   const canCancel = ORDER_TRANSITIONS[o.status].includes('CANCELLED');
-  const assignable = ['CONFIRMED', 'PROCESSING', 'PACKED', 'READY_FOR_DISPATCH', 'OUT_FOR_DELIVERY'].includes(o.status);
 
   return (
     <div className="space-y-4">
@@ -82,10 +83,11 @@ function OrderDetail({ id }: { id: string }) {
           <CardContent className="flex flex-wrap items-center gap-2">
             <span className="mr-1 text-sm font-medium">Next step:</span>
             {next.map((s) => (
-              <Button key={s} size="sm" onClick={() => setPending(s)} disabled={advance.isPending}>
+              <Button key={s} size="sm" onClick={() => setPending(s)} disabled={advance.isPending || (s === 'OUT_FOR_DELIVERY' && !o.riderId)} title={s === 'OUT_FOR_DELIVERY' && !o.riderId ? 'Assign a rider first' : undefined}>
                 {ORDER_STATUS_LABEL[s]}
               </Button>
             ))}
+            {next.includes('OUT_FOR_DELIVERY') && !o.riderId && <span className="text-xs text-muted-foreground">Assign a rider (below) before sending it out.</span>}
             {canCancel && <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>Cancel order</Button>}
           </CardContent>
         </Card>
@@ -98,11 +100,15 @@ function OrderDetail({ id }: { id: string }) {
             <CardContent className="p-0 pt-3">
               <ul className="divide-y divide-border">
                 {o.items.map((i) => (
-                  <li key={i.productId} className="flex items-center gap-3 px-4 py-2.5">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={i.image} alt="" className="size-10 shrink-0 rounded-md bg-muted object-cover" />
+                  <li key={`${i.productId}:${i.variantId ?? ''}`} className="flex items-center gap-3 px-4 py-2.5">
+                    {i.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={i.image} alt="" className="size-10 shrink-0 rounded-md bg-muted object-cover" />
+                    ) : (
+                      <div aria-hidden className="size-10 shrink-0 rounded-md bg-muted" />
+                    )}
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{i.name}</p>
+                      <p className="truncate text-sm font-medium">{i.name}{i.variantLabel ? ` · ${i.variantLabel}` : ''}</p>
                       <p className="text-xs text-muted-foreground">{i.sku} · {formatNaira(i.unitPrice)} × {i.quantity}</p>
                     </div>
                     <span className="text-sm font-medium tabular-nums">{formatNaira(i.lineTotal)}</span>
@@ -157,19 +163,23 @@ function OrderDetail({ id }: { id: string }) {
           <Card>
             <CardHeader><CardTitle>Rider</CardTitle></CardHeader>
             <CardContent>
-              <Field label="Assigned rider" htmlFor="rider" hint={assignable ? undefined : 'Riders can be assigned once the order is confirmed.'}>
-                <Select
-                  id="rider"
-                  value={o.riderId ?? ''}
-                  disabled={!assignable || !canProcess || rider.isPending}
-                  onChange={(e) => rider.mutate(e.target.value || null)}
-                >
-                  <option value="">Unassigned</option>
-                  {riders.data?.map((r) => (
-                    <option key={r.id} value={r.id}>{r.name} ({r.status.replace('_', ' ').toLowerCase()})</option>
-                  ))}
-                </Select>
-              </Field>
+              {(() => {
+                const assignable = ['PACKED', 'READY_FOR_DISPATCH', 'OUT_FOR_DELIVERY'].includes(o.status);
+                const current = riders.data?.find((r) => r.id === o.riderId);
+                if (!assignable) {
+                  return <p className="text-sm text-muted-foreground">{o.riderId ? `Assigned to ${current?.name ?? 'a rider'}.` : 'A rider can be assigned once the order is packed.'}</p>;
+                }
+                const options = (riders.data ?? []).filter((r) => r.id === o.riderId || (r.status !== 'OFF_DUTY' && (!!o.address.zoneId && r.zoneIds.includes(o.address.zoneId))));
+                return (
+                  <div className="space-y-2">
+                    <Select aria-label="Rider" value={o.riderId ?? ''} disabled={!canProcess || assign.isPending || riders.isLoading} onChange={(e) => assign.mutate(e.target.value || null)}>
+                      <option value="" disabled={o.status === 'OUT_FOR_DELIVERY'}>No rider assigned</option>
+                      {options.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.status === 'ON_DELIVERY' ? 'on delivery' : 'available'}</option>)}
+                    </Select>
+                    {options.length === 0 && <p className="text-xs text-muted-foreground">No rider on duty covers this zone. Add or update a rider under Delivery.</p>}
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
         </div>
@@ -188,7 +198,7 @@ function OrderDetail({ id }: { id: string }) {
         open={cancelOpen}
         onClose={() => setCancelOpen(false)}
         title={`Cancel order ${o.number}`}
-        description="The customer is notified and stock is released."
+        description="The held stock is released. A paid order is refunded automatically (see Payments)."
         size="sm"
         footer={
           <>

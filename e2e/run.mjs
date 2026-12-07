@@ -7,7 +7,7 @@
  *
  *   API_LOG=/path/to/api.log SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... npm test
  *
- * Optional: CHROME_PATH, STORE_URL, ADMIN_URL, API_URL, SHOTS (directory for screenshots).
+ * Optional: CHROME_PATH, STORE_URL, ADMIN_URL, API_URL, SHOTS (directory for screenshots), SEED_ADMIN_NAME (the seeded admin's name, default "Super Admin").
  */
 import { chromium } from 'playwright-core';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -403,7 +403,7 @@ console.log('\nADMIN (staff)');
     await page.locator('#audit-action').selectOption('');
     await page.locator('#audit-actor').fill('.*');
     await page.getByText('No matching entries').waitFor({ timeout: 10000 });
-    await page.locator('#audit-actor').fill('tony');
+    await page.locator('#audit-actor').fill((process.env.SEED_ADMIN_NAME ?? 'Super Admin').split(' ')[0].toLowerCase()); // the signed-in admin's first name
     await page.waitForFunction(() => document.querySelectorAll('tbody tr').length > 0, null, { timeout: 10000 });
 
     // date filter: Lagos "today" includes today's entries, tomorrow has none

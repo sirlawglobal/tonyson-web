@@ -19,7 +19,7 @@ const STATUS: Record<string, { label: string; tone: 'neutral' | 'warning' | 'bra
 const STEPS = [
   { t: 'Share your code', b: 'Send your link or code to friends and family.' },
   { t: 'They shop', b: 'Your friend signs up and completes a first order.' },
-  { t: 'You both earn', b: 'You get 500 points once their order is delivered.' },
+  { t: 'You earn', b: 'You get bonus points once their first order is delivered.' },
 ];
 
 export default function ReferralsPage() {
@@ -27,7 +27,10 @@ export default function ReferralsPage() {
   const { data, isLoading, isError, refetch } = useRewards();
   const [copied, setCopied] = React.useState<'code' | 'link' | null>(null);
   const code = user?.referralCode ?? '';
-  const link = `https://tonyson.com/register?ref=${code}`;
+  // The link points at this site, wherever it is hosted (set after load so the server and browser render the same thing first).
+  const [origin, setOrigin] = React.useState('');
+  React.useEffect(() => setOrigin(window.location.origin), []);
+  const link = `${origin}/register?ref=${code}`;
 
   const copy = async (text: string, which: 'code' | 'link') => {
     try {
@@ -50,7 +53,7 @@ export default function ReferralsPage() {
 
   return (
     <div>
-      <PageTitle title="Refer & earn" subtitle="Invite friends. Earn 500 points for every friend who orders." />
+      <PageTitle title="Refer & earn" subtitle="Invite friends. Earn bonus points when a friend you invite gets their first order." />
       <Card className="mb-4">
         <p className="text-sm font-semibold text-muted-foreground">Your referral code</p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -72,7 +75,7 @@ export default function ReferralsPage() {
               <li key={s.t} className="flex gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-white dark:text-[#2a0505]">{i + 1}</span><div><p className="font-semibold">{s.t}</p><p className="text-sm text-muted-foreground">{s.b}</p></div></li>
             ))}
           </ol>
-          <p className="mt-4 text-xs text-muted-foreground">Self-referrals and duplicate accounts don’t qualify.</p>
+          <p className="mt-4 text-xs text-muted-foreground">Self-referrals, duplicate accounts and sign-ups from your own device don’t qualify. If an order is refunded, its bonus is taken back.</p>
         </Card>
         <Card>
           <h2 className="mb-3 font-display text-lg font-bold">Your referrals</h2>
@@ -84,7 +87,7 @@ export default function ReferralsPage() {
                 <li key={r.id} className="flex items-center gap-3 py-3">
                   <span className="grid h-10 w-10 place-items-center rounded-full bg-muted font-bold" aria-hidden>{r.friendName.charAt(0)}</span>
                   <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{r.friendName}</p><p className="text-xs text-muted-foreground">{fmtDate(r.createdAt)}</p></div>
-                  <div className="text-right"><Badge tone={STATUS[r.status]!.tone}>{STATUS[r.status]!.label}</Badge><p className="mt-1 text-xs text-muted-foreground">{r.rewardPoints} pts</p></div>
+                  <div className="text-right"><Badge tone={STATUS[r.status]!.tone}>{STATUS[r.status]!.label}</Badge><p className="mt-1 text-xs text-muted-foreground">{r.rewardPoints > 0 ? `+${r.rewardPoints} pts` : 'No points yet'}</p></div>
                 </li>
               ))}
             </ul>

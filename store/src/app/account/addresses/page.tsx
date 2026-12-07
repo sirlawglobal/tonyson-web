@@ -16,6 +16,7 @@ import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Card, Modal, PageTitle } from '@/components/account/common';
 import { useAddressMutations, useAddresses } from '@/lib/account-queries';
 import { getDeliveryZones } from '@/lib/api';
+import { ApiError } from '@/lib/api/client';
 
 const EMPTY: AddressInput = { label: 'Home', recipient: '', phone: '', line1: '', area: '', city: 'Lagos', state: 'Lagos', isDefault: false };
 
@@ -31,8 +32,9 @@ function AddressForm({ initial, onDone }: { initial?: Address; onDone: () => voi
       await save.mutateAsync({ ...values, id: initial?.id });
       toast.success(initial ? 'Address updated' : 'Address added');
       onDone();
-    } catch {
-      toast.error('Could not save the address. Please try again.');
+    } catch (e) {
+      const reason = e instanceof ApiError ? (Object.values(e.details ?? {})[0]?.[0] ?? e.message) : undefined;
+      toast.error(reason ?? 'Could not save the address. Please try again.');
     }
   });
   const sel = 'h-12 w-full rounded-xl border border-border bg-surface px-4 text-base focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15';
@@ -51,7 +53,7 @@ function AddressForm({ initial, onDone }: { initial?: Address; onDone: () => voi
       </div>
       <Field label="Delivery zone">
         <select className={sel} {...register('zoneId', { setValueAs: (v) => v || undefined })}>
-          <option value="">Select a zone</option>
+          <option value="">Select a zone (needed to deliver here)</option>
           {zones.data?.map((z) => <option key={z.id} value={z.id}>{z.name} · {formatNaira(z.fee)}</option>)}
         </select>
       </Field>

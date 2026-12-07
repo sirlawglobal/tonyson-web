@@ -7,7 +7,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Banner, Campaign } from '@sirlawglobal/contracts';
-import { MOCK_NOW } from '@/mocks';
 import { PageHeader } from '@/components/page-header';
 import { RequirePermission } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
@@ -45,7 +44,9 @@ const STATUS_VARIANT = { DRAFT: 'neutral', SCHEDULED: 'info', ACTIVE: 'success',
 const STATUS_ACTION: Record<CampaignStatus, string> = { DRAFT: 'Move to draft', SCHEDULED: 'Schedule', ACTIVE: 'Activate', ENDED: 'End campaign' };
 const CHANNEL_LABEL = { PUSH: 'Push', EMAIL: 'Email', SMS: 'SMS', IN_APP: 'In-app' } as const;
 const day = (iso: string) => iso.slice(0, 10);
-const plusDays = (n: number) => new Date(MOCK_NOW.getTime() + n * 86_400_000).toISOString().slice(0, 10);
+/** The Lagos calendar day (UTC+1, no daylight saving) of a timestamp: campaigns run on whole Lagos days. */
+const lagosDay = (iso: string) => new Date(Date.parse(iso) + 3_600_000).toISOString().slice(0, 10);
+const plusDays = (n: number) => new Date(Date.now() + 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
 
 /* ------------------------------- Campaigns ------------------------------- */
 function CampaignForm({ campaign, onClose }: { campaign: Campaign | null; onClose: () => void }) {
@@ -57,11 +58,11 @@ function CampaignForm({ campaign, onClose }: { campaign: Campaign | null; onClos
   } = useForm<CampaignInput, unknown, ReturnType<typeof CampaignInput.parse>>({
     resolver: zodResolver(CampaignInput),
     defaultValues: campaign
-      ? { name: campaign.name, channel: campaign.channel, startsAt: day(campaign.startsAt), endsAt: day(campaign.endsAt) }
+      ? { name: campaign.name, channel: campaign.channel, startsAt: lagosDay(campaign.startsAt), endsAt: lagosDay(campaign.endsAt) }
       : { name: '', channel: 'PUSH', startsAt: plusDays(1), endsAt: plusDays(8) },
   });
   const save = useMutation({
-    mutationFn: (v: ReturnType<typeof CampaignInput.parse>) => saveCampaign(v, campaign?.id),
+    mutationFn: (v: ReturnType<typeof CampaignInput.parse>) => saveCampaign(v, campaign?.id, campaign?.updatedAt),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ['campaigns'] });
       toast.success(campaign ? `${c.name} updated` : `${c.name} created as draft`);
@@ -131,7 +132,7 @@ function CampaignsTab() {
     { key: 'name', header: 'Campaign', sortValue: (c) => c.name, cell: (c) => <span className="font-medium">{c.name}</span> },
     { key: 'channel', header: 'Channel', hideOnMobile: true, cell: (c) => CHANNEL_LABEL[c.channel] },
     { key: 'dates', header: 'Runs', hideOnMobile: true, sortValue: (c) => c.startsAt, cell: (c) => `${formatDate(c.startsAt)} – ${formatDate(c.endsAt)}` },
-    { key: 'reach', header: 'Reach', hideOnMobile: true, align: 'right', sortValue: (c) => c.reach, cell: (c) => <span className="tabular-nums">{c.reach.toLocaleString('en-NG')}</span> },
+    { key: 'reach', header: 'Reach', hideOnMobile: true, align: 'right', sortValue: (c) => c.reach, cell: (c) => (c.reach > 0 ? <span className="tabular-nums">{c.reach.toLocaleString('en-NG')}</span> : <span className="text-muted-foreground" title="Counted once messages are delivered">–</span>) },
     { key: 'status', header: 'Status', cell: (c) => <Badge variant={STATUS_VARIANT[c.status]}>{c.status.charAt(0) + c.status.slice(1).toLowerCase()}</Badge> },
     {
       key: 'actions',
@@ -192,7 +193,7 @@ function BannerForm({ banner, onClose }: { banner: Banner | null; onClose: () =>
   });
   const v = watch();
   const save = useMutation({
-    mutationFn: (values: ReturnType<typeof BannerInput.parse>) => saveBanner(values, banner?.id),
+    mutationFn: (values: ReturnType<typeof BannerInput.parse>) => saveBanner(values, banner?.id, banner?.updatedAt),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['banners'] });
       toast.success(banner ? 'Banner updated' : 'Banner created');

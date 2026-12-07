@@ -3,9 +3,20 @@ on:
   push:
     branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The apps depend on the private @sirlawglobal/contracts package: a PAT with read:packages.
+      NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      # Only needed so the production build has an API address to bake in; nothing is called during the build.
+      NEXT_PUBLIC_API_URL: https://api.example.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,3 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      # No screens or helpers may import sample data: the apps run on the real API only.
+      - name: No mock data in app code
+        run: |
+          if grep -rEn "from '@/mocks|lib/api/db'|simulate\(" store/src admin/src; then echo "mock data is still referenced"; exit 1; fi

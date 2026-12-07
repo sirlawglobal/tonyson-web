@@ -5,15 +5,14 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, LogOut, Menu, ShieldOff } from 'lucide-react';
-import { Role, type Permission } from '@sirlawglobal/contracts';
+import type { Permission } from '@sirlawglobal/contracts';
 import { NAV, NAV_GROUPS, isNavActive, type NavItem } from '@/lib/nav';
-import { apiDevtools, getDashboardSummary } from '@/lib/api';
+import { getDashboardSummary } from '@/lib/api';
 import { useStaffAuth } from '@/lib/auth';
 import { useRole } from '@/lib/role-context';
 import { cn } from '@/lib/utils';
 import { Sheet } from './ui/sheet';
 import { ThemeToggle } from './theme-toggle';
-import { Select } from './ui/select';
 import { Button } from './ui/button';
 import { EmptyState } from './ui/empty-state';
 
@@ -117,17 +116,12 @@ function SidebarContent() {
   );
 }
 
-/** Mock-data conveniences (simulate an API error, preview the UI as another role). Off unless NEXT_PUBLIC_DEV_TOOLS=true. */
-const DEV_TOOLS = process.env.NEXT_PUBLIC_DEV_TOOLS === 'true';
-const STAFF_ROLES = Role.options.filter((r) => r !== 'CUSTOMER');
 const roleLabel = (r: string) => r.toLowerCase().split('_').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ');
 
 function Topbar({ onMenu }: { onMenu: () => void }) {
-  const { role, setRole } = useRole();
   const { user, signOut } = useStaffAuth();
   const router = useRouter();
   const qc = useQueryClient();
-  const [failing, setFailing] = useState(false);
 
   const out = async () => {
     await signOut();
@@ -142,34 +136,6 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
       </Button>
       <div className="ml-auto flex items-center gap-3">
         <ThemeToggle />
-        {DEV_TOOLS && (
-          <>
-            <label className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
-              <input
-                type="checkbox"
-                checked={failing}
-                onChange={(e) => {
-                  setFailing(e.target.checked);
-                  apiDevtools.setFailing(e.target.checked);
-                  qc.invalidateQueries();
-                }}
-              />
-              Simulate API error
-            </label>
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="dev-role" className="hidden text-xs text-muted-foreground md:block">
-                Preview as
-              </label>
-              <Select id="dev-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className="h-8 w-48 text-xs">
-                {STAFF_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {roleLabel(r)}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </>
-        )}
         {user && (
           <div className="flex items-center gap-2">
             <div className="hidden text-right text-xs leading-tight sm:block">

@@ -46,7 +46,7 @@ function AdjustDialog({ product, onClose }: { product: Product | null; onClose: 
   const m = useMutation({
     mutationFn: (v: Values) => adjustStock({ ...v, variantId: hasVariants ? v.variantId : undefined, productId: product!.id }),
     onSuccess: (r) => {
-      toast.success('Stock updated', { description: `${r.productName}${r.variantLabel ? ` (${r.variantLabel})` : ''}: ${r.before} → ${r.after}` });
+      toast.success('Stock updated', { description: `${r.productName}: ${r.before} → ${r.after}` });
       for (const k of ['inventory', 'products', 'dashboard']) qc.invalidateQueries({ queryKey: [k] });
       onClose();
     },
@@ -136,7 +136,7 @@ function Inventory() {
 
   const moveCols: Column<StockMovement>[] = [
     { key: 'date', header: 'Date', cell: (m) => formatDate(m.createdAt) },
-    { key: 'p', header: 'Product', cell: (m) => <div><p className="font-medium">{m.productName}{m.variantLabel ? ` (${m.variantLabel})` : ''}</p><p className="text-xs text-muted-foreground">{m.sku}</p></div> },
+    { key: 'p', header: 'Product', cell: (m) => <div><p className="font-medium">{m.productName}</p><p className="text-xs text-muted-foreground">{m.sku}</p></div> },
     { key: 'd', header: 'Change', align: 'right', cell: (m) => <span className={`tabular-nums font-medium ${m.delta < 0 ? 'text-danger' : 'text-success'}`}>{m.delta > 0 ? '+' : ''}{m.delta}</span> },
     { key: 'ba', header: 'Before → after', align: 'right', hideOnMobile: true, cell: (m) => <span className="tabular-nums">{m.before} → {m.after}</span> },
     { key: 'r', header: 'Reason', hideOnMobile: true, cell: (m) => m.reason },

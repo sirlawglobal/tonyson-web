@@ -1,14 +1,16 @@
 'use client';
 
 import * as React from 'react';
+import { ProductImage } from '@/components/product-image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Clock, CreditCard, MapPin, Plus, ShieldCheck, Tag } from 'lucide-react';
 import { toast } from 'sonner';
-import { AddressInput, formatNaira, type Order } from '@sirlawglobal/contracts';
+import { AddressInput, formatNaira } from '@sirlawglobal/contracts';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -18,49 +20,51 @@ import { QuantityStepper } from '@/components/quantity-stepper';
 import { validatePromo } from '@/lib/api';
 import { createOrder, saveAddress } from '@/lib/api/account';
 import { useAddresses } from '@/lib/account-queries';
+import { ApiError } from '@/lib/api/client';
 import { useRequireAuth } from '@/lib/auth';
 import { useCart } from '@/lib/cart';
-import { useCartPricing, useDeliveryZones } from '@/lib/queries';
+import { goToPayment } from '@/lib/payment-redirect';
+import { loadPromo, savePromo } from '@/lib/promo-storage';
+import { useCartPricing, useConfig, useDeliveryZones } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 const steps = ['Delivery', 'Payment', 'Review'];
 const SLOTS = ['ASAP (about 2 hrs)', 'Today 4pm – 6pm', 'Tomorrow 9am – 12pm', 'Tomorrow 2pm – 5pm'];
 
-function Confetti() {
-  const reduce = useReducedMotion();
-  if (reduce) return null;
-  const colors = ['#bb0000', '#0a9be8', '#0a2a6b', '#e80000', '#f59e0b'];
-  return (
-    <div className="pointer-events-none fixed inset-0 z-[60] overflow-hidden" aria-hidden>
-      {Array.from({ length: 36 }, (_, i) => (
-        <motion.span key={i} className="absolute top-0 h-3 w-2 rounded-sm" style={{ left: `${(i * 97) % 100}%`, background: colors[i % colors.length] }}
-          initial={{ y: -20, opacity: 1, rotate: 0 }} animate={{ y: '105vh', opacity: [1, 1, 0], rotate: 360 + i * 20 }} transition={{ duration: 2.4 + (i % 5) * 0.3, delay: (i % 8) * 0.05, ease: 'easeIn' }} />
-      ))}
-    </div>
-  );
-}
-
 export default function CheckoutPage() {
   const { user, ready } = useRequireAuth();
   const qc = useQueryClient();
+  const router = useRouter();
   const cart = useCart();
+  const config = useConfig();
   const zones = useDeliveryZones();
   const addresses = useAddresses();
   const [step, setStep] = React.useState(0);
   const [addressId, setAddressId] = React.useState<string>();
   const [adding, setAdding] = React.useState(false);
-  const [zoneId, setZoneId] = React.useState('z1');
+  const [zoneId, setZoneId] = React.useState('');
   const [slot, setSlot] = React.useState(SLOTS[0] as string);
   const [promoInput, setPromoInput] = React.useState('');
   const [promo, setPromo] = React.useState<string>();
   const [placing, setPlacing] = React.useState(false);
-  const [placed, setPlaced] = React.useState<Order | null>(null);
+  /** What the server said was wrong with the last attempt (sold out, price changed), shown above the order lines. */
+  const [problems, setProblems] = React.useState<string[]>([]);
 
-  const zone = zones.data?.find((z) => z.id === zoneId);
-  const pricing = useCartPricing(cart.items, promo, zone?.fee);
+  // A code applied in the cart carries over (read after mount, so the server and browser render the same).
+  React.useEffect(() => {
+    const saved = loadPromo();
+    if (saved) { setPromo(saved); setPromoInput(saved); }
+  }, []);
+
+  const pricing = useCartPricing(cart.items, promo, zoneId || undefined);
   const address = addresses.data?.find((a) => a.id === addressId);
 
   React.useEffect(() => { window.scrollTo({ top: 0 }); }, [step]);
+
+  // Until an address chooses a zone, start from the first active one.
+  React.useEffect(() => {
+    if (!zoneId && zones.data?.length) setZoneId(zones.data[0]!.id);
+  }, [zones.data, zoneId]);
 
   // Preselect the default address and its delivery zone once loaded.
   React.useEffect(() => {
@@ -79,50 +83,64 @@ export default function CheckoutPage() {
   }, [user, form]);
 
   const addAddress = form.handleSubmit(async (values) => {
-    const saved = await saveAddress({ ...values, zoneId });
-    await qc.invalidateQueries({ queryKey: ['addresses'] });
-    setAddressId(saved.id);
-    setAdding(false);
-    toast.success('Address saved');
+    try {
+      const saved = await saveAddress({ ...values, zoneId });
+      await qc.invalidateQueries({ queryKey: ['addresses'] });
+      setAddressId(saved.id);
+      setAdding(false);
+      toast.success('Address saved');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Could not save the address. Please try again.');
+    }
   });
 
   const applyPromo = async () => {
-    const res = await validatePromo(promoInput, pricing.data?.subtotal ?? 0);
-    if (res.valid) { setPromo(promoInput.toUpperCase()); toast.success(res.message); } else toast.error(res.message);
+    try {
+      const res = await validatePromo(promoInput, pricing.data?.subtotal ?? 0);
+      if (res.valid) { const applied = promoInput.trim().toUpperCase(); setPromo(applied); savePromo(applied); toast.success(res.message); } else toast.error(res.message);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Could not check that code. Please try again.');
+    }
   };
 
   const place = async () => {
     if (!pricing.data || !address) return;
     setPlacing(true);
+    setProblems([]);
     try {
-      const order = await createOrder({ summary: pricing.data, address: { ...address, zoneId }, slot });
-      setPlaced(order); // before clearing the cart, so the empty-cart screen never flashes
-      cart.clear();
-      await Promise.all([qc.invalidateQueries({ queryKey: ['my-orders'] }), qc.invalidateQueries({ queryKey: ['rewards'] })]);
-    } catch {
-      toast.error('We couldn’t place your order. You have not been charged.');
+      // The delivery zone is part of the address the order is shipped to; save the choice if it differs.
+      if (address.zoneId !== zoneId) {
+        await saveAddress({ ...address, zoneId });
+        await qc.invalidateQueries({ queryKey: ['addresses'] });
+      }
+      // Send what the server priced (sold-out lines already dropped, quantities already capped), plus the total the shopper saw.
+      const items = pricing.data.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity }));
+      const res = await createOrder({ items, addressId: address.id, deliverySlot: slot, promoCode: pricing.data.promoCode, expectedTotal: pricing.data.total });
+      cart.clear(); // the order now holds these items; an unpaid order can be paid from My orders
+      savePromo(undefined);
+      await qc.invalidateQueries({ queryKey: ['my-orders'] });
+      goToPayment(res.payment.authorizationUrl, router.push);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'PROMO_INVALID') {
+        setPromo(undefined);
+        setPromoInput('');
+        savePromo(undefined);
+        toast.error(e.message);
+      } else if (e instanceof ApiError && (e.code === 'OUT_OF_STOCK' || e.code === 'PRICE_CHANGED')) {
+        setProblems(e.code === 'OUT_OF_STOCK' ? Object.values(e.details ?? {}).flat() : [e.message]);
+        await Promise.all([pricing.refetch(), qc.invalidateQueries({ queryKey: ['products'] })]);
+        toast.error(e.code === 'OUT_OF_STOCK' ? 'Some items changed. Please review your order.' : e.message);
+      } else if (e instanceof ApiError && e.status === 0) {
+        toast.error('We could not reach the server. Check your connection and try again; you have not been charged.');
+      } else {
+        toast.error(e instanceof ApiError ? e.message : 'We couldn’t place your order. You have not been charged.');
+      }
     } finally {
       setPlacing(false);
     }
   };
 
   if (!ready || !user) return <div className="mx-auto max-w-6xl space-y-4 px-4 py-10"><Skeleton className="h-10 w-48" /><Skeleton className="h-64" /></div>;
-
-  if (placed) {
-    return (
-      <div className="mx-auto max-w-lg px-4 py-16 text-center">
-        <Confetti />
-        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 12 }} className="mx-auto grid h-24 w-24 place-items-center rounded-full bg-brand text-white dark:text-[#2a0505]"><Check className="h-12 w-12" strokeWidth={3} /></motion.div>
-        <h1 className="mt-6 font-display text-3xl font-extrabold">Order placed!</h1>
-        <p className="mt-2 text-muted-foreground">Order <strong className="text-foreground">{placed.number}</strong> is confirmed. Delivery: {slot}.</p>
-        <p className="mt-1 text-sm text-muted-foreground">(Demo: no real payment was taken.)</p>
-        <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-          <Button asChild size="lg"><Link href={`/account/orders/${placed.id}`}>Track my order</Link></Button>
-          <Button asChild size="lg" variant="outline"><Link href="/">Continue shopping</Link></Button>
-        </div>
-      </div>
-    );
-  }
 
   if (cart.items.length === 0) {
     return <EmptyState title="Your cart is empty" body="Add some groceries before checking out." action={<Button asChild><Link href="/products">Start shopping</Link></Button>} />;
@@ -219,11 +237,14 @@ export default function CheckoutPage() {
               {step === 1 && (
                 <div className="space-y-5 rounded-3xl border border-border bg-surface p-5 md:p-7">
                   <h2 className="flex items-center gap-2 font-display text-xl font-bold"><CreditCard className="h-5 w-5 text-brand" aria-hidden />Payment</h2>
-                  {['Pay with card', 'Bank transfer', 'USSD'].map((m, i) => (
-                    <label key={m} className="flex cursor-pointer items-center gap-3 rounded-2xl border border-border p-4 has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand">
-                      <input type="radio" name="pay" defaultChecked={i === 0} className="h-5 w-5 accent-[var(--brand)]" /><span className="font-semibold">{m}</span><span className="ml-auto text-xs text-muted-foreground">via Paystack</span>
-                    </label>
-                  ))}
+                  {config.data?.paymentSimulator ? (
+                    <div className="rounded-2xl border-2 border-dashed border-accent bg-accent-soft p-4 text-sm">
+                      <p className="font-bold text-accent">Test mode</p>
+                      <p className="mt-1 text-foreground">No real money is taken. After you place the order you will choose whether the payment succeeds or fails.</p>
+                    </div>
+                  ) : (
+                    <p className="rounded-2xl bg-muted p-4 text-sm">After you place your order you will pay securely on Paystack with your card, a bank transfer or USSD.</p>
+                  )}
                   <p className="flex items-center gap-2 text-sm text-muted-foreground"><ShieldCheck className="h-4 w-4 text-brand" aria-hidden />Payments are verified server-side. Card details never touch our servers.</p>
                   <div className="flex gap-3"><Button variant="outline" size="lg" onClick={() => setStep(0)}>Back</Button><Button size="lg" onClick={() => setStep(2)}>Review order</Button></div>
                 </div>
@@ -232,12 +253,21 @@ export default function CheckoutPage() {
               {step === 2 && (
                 <div className="space-y-5 rounded-3xl border border-border bg-surface p-5 md:p-7">
                   <h2 className="font-display text-xl font-bold">Review your order</h2>
+                  {problems.length > 0 && (
+                    <div role="alert" className="rounded-2xl bg-accent-soft p-4 text-sm text-accent">
+                      <p className="font-bold">We updated your order</p>
+                      <ul className="mt-1 list-disc pl-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+                      <p className="mt-1 font-medium">Check the lines and total below, then place your order again.</p>
+                    </div>
+                  )}
                   {address && <p className="rounded-2xl bg-muted p-3 text-sm"><strong>Deliver to:</strong> {address.recipient}, {address.line1}, {address.area}. <strong>When:</strong> {slot}</p>}
+                  {pricing.data && pricing.data.lines.length === 0 && (
+                    <p className="rounded-2xl bg-muted p-4 text-sm font-medium">Nothing in your cart can be ordered right now. <Link href="/products" className="font-bold text-brand underline">Keep shopping</Link></p>
+                  )}
                   <ul className="divide-y divide-border">
                     {pricing.data?.lines.map((l) => (
                       <li key={`${l.productId}:${l.variantId ?? ''}`} className="flex items-center gap-3 py-3">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={l.image} alt="" className="h-14 w-14 rounded-xl bg-muted object-cover" />
+                        <ProductImage src={l.image} className="h-14 w-14 rounded-xl bg-muted object-cover" />
                         <span className="min-w-0 flex-1 text-sm font-semibold">{l.name}</span>
                         <QuantityStepper size="sm" value={l.quantity} max={l.available} label={l.name} onChange={(n) => cart.setQty(l.productId, n, l.variantId)} />
                         <span className="w-24 text-right font-bold">{formatNaira(l.lineTotal)}</span>
@@ -246,7 +276,7 @@ export default function CheckoutPage() {
                   </ul>
                   <div className="flex gap-3">
                     <Button variant="outline" size="lg" onClick={() => setStep(1)}>Back</Button>
-                    <Button size="lg" className="flex-1 sm:flex-none" disabled={placing || !pricing.data || !address} onClick={place}>{placing ? 'Placing order…' : `Place order · ${formatNaira(total)}`}</Button>
+                    <Button size="lg" className="flex-1 sm:flex-none" disabled={placing || !pricing.data || pricing.data.lines.length === 0 || !address} onClick={place}>{placing ? 'Placing order…' : `Place order · ${formatNaira(total)}`}</Button>
                   </div>
                 </div>
               )}

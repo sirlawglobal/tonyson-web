@@ -6,8 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatNaira, type DiscountCode } from '@sirlawglobal/contracts';
-import { MOCK_NOW } from '@/mocks';
+import { formatNaira, type AdminDiscountCode } from '@sirlawglobal/contracts';
 import { PageHeader } from '@/components/page-header';
 import { RequirePermission } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
@@ -22,8 +21,8 @@ import { Switch } from '@/components/ui/switch';
 import {
   PromoInput,
   deletePromotion,
+  lagosDay,
   listPromotions,
-  promoStatus,
   savePromotion,
   setPromotionActive,
   type PromoStatus,
@@ -40,11 +39,10 @@ const STATUS_VARIANT: Record<PromoStatus, 'success' | 'info' | 'neutral' | 'warn
 };
 const STATUS_LABEL: Record<PromoStatus, string> = { ACTIVE: 'Active', SCHEDULED: 'Scheduled', EXPIRED: 'Expired', EXHAUSTED: 'Used up', DISABLED: 'Disabled' };
 
-const day = (iso: string) => iso.slice(0, 10);
-const plusDays = (n: number) => new Date(MOCK_NOW.getTime() + n * 86_400_000).toISOString().slice(0, 10);
-const describe = (c: DiscountCode) => (c.type === 'PERCENT' ? `${c.value}% off` : `${formatNaira(c.value)} off`);
+const plusDays = (n: number) => lagosDay(Date.now() + n * 86_400_000);
+const describe = (c: AdminDiscountCode) => (c.type === 'PERCENT' ? `${c.value}% off` : `${formatNaira(c.value)} off`);
 
-function PromoForm({ promo, onClose }: { promo: DiscountCode | null; onClose: () => void }) {
+function PromoForm({ promo, onClose }: { promo: AdminDiscountCode | null; onClose: () => void }) {
   const qc = useQueryClient();
   const {
     register,
@@ -61,8 +59,8 @@ function PromoForm({ promo, onClose }: { promo: DiscountCode | null; onClose: ()
           value: promo.type === 'FIXED' ? promo.value / 100 : promo.value,
           minOrder: promo.minOrder / 100,
           usageLimit: promo.usageLimit ?? '',
-          startsAt: day(promo.startsAt),
-          expiresAt: day(promo.expiresAt),
+          startsAt: lagosDay(promo.startsAt),
+          expiresAt: lagosDay(promo.expiresAt),
           active: promo.active,
         }
       : { code: '', type: 'PERCENT', value: 10, minOrder: 0, usageLimit: '', startsAt: plusDays(0), expiresAt: plusDays(30), active: true },
@@ -71,7 +69,7 @@ function PromoForm({ promo, onClose }: { promo: DiscountCode | null; onClose: ()
   const active = watch('active');
 
   const save = useMutation({
-    mutationFn: (v: PromoValues) => savePromotion(v, promo?.id),
+    mutationFn: (v: PromoValues) => savePromotion(v, promo?.id, promo?.updatedAt),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ['promotions'] });
       toast.success(promo ? `${c.code} updated` : `${c.code} created`);
@@ -132,12 +130,12 @@ function PromoForm({ promo, onClose }: { promo: DiscountCode | null; onClose: ()
 
 function Promotions() {
   const qc = useQueryClient();
-  const [editing, setEditing] = useState<DiscountCode | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<DiscountCode | null>(null);
+  const [editing, setEditing] = useState<AdminDiscountCode | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<AdminDiscountCode | null>(null);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['promotions'], queryFn: listPromotions });
 
   const toggle = useMutation({
-    mutationFn: (c: DiscountCode) => setPromotionActive(c.id, !c.active),
+    mutationFn: (c: AdminDiscountCode) => setPromotionActive(c.id, !c.active),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ['promotions'] });
       toast.success(`${c.code} ${c.active ? 'enabled' : 'disabled'}`);
@@ -145,7 +143,7 @@ function Promotions() {
     onError: (e: Error) => toast.error(e.message),
   });
   const remove = useMutation({
-    mutationFn: (c: DiscountCode) => deletePromotion(c.id),
+    mutationFn: (c: AdminDiscountCode) => deletePromotion(c.id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['promotions'] });
       toast.success('Code deleted');
@@ -154,7 +152,7 @@ function Promotions() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const columns: Column<DiscountCode>[] = [
+  const columns: Column<AdminDiscountCode>[] = [
     { key: 'code', header: 'Code', sortValue: (c) => c.code, cell: (c) => <span className="font-mono text-xs font-semibold">{c.code}</span> },
     { key: 'discount', header: 'Discount', cell: describe },
     { key: 'min', header: 'Min order', hideOnMobile: true, sortValue: (c) => c.minOrder, cell: (c) => (c.minOrder ? formatNaira(c.minOrder) : 'None') },
@@ -178,7 +176,7 @@ function Promotions() {
       },
     },
     { key: 'dates', header: 'Valid', hideOnMobile: true, sortValue: (c) => c.expiresAt, cell: (c) => `${formatDate(c.startsAt)} – ${formatDate(c.expiresAt)}` },
-    { key: 'status', header: 'Status', cell: (c) => <Badge variant={STATUS_VARIANT[promoStatus(c)]}>{STATUS_LABEL[promoStatus(c)]}</Badge> },
+    { key: 'status', header: 'Status', cell: (c) => <Badge variant={STATUS_VARIANT[c.status]}>{STATUS_LABEL[c.status]}</Badge> },
     {
       key: 'actions',
       header: 'Actions',
@@ -220,7 +218,7 @@ function Promotions() {
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && remove.mutate(deleting)}
         title={`Delete ${deleting?.code ?? 'code'}?`}
-        description="Customers will no longer be able to use this code. Past orders keep their discount. This cannot be undone."
+        description="Customers will no longer be able to use this code. Past orders keep their discount. A code that has been used is hidden rather than erased."
         confirmLabel="Delete"
         destructive
         loading={remove.isPending}

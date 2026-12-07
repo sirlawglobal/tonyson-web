@@ -1,18 +1,9 @@
+/** Discount codes against the real API (API_CONTRACT 4.8). Status is computed by the server from the clock, the switch and usage. */
 import { z } from 'zod';
-import type { DiscountCode } from '@sirlawglobal/contracts';
-import { MOCK_NOW } from '@/mocks';
-import { ApiError, audit, db, simulate, uid } from './db';
+import type { AdminDiscountCode, DiscountCodeInput, PromoStatus } from '@sirlawglobal/contracts';
+import { http } from './client';
 
-export type PromoStatus = 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' | 'EXHAUSTED' | 'DISABLED';
-
-export function promoStatus(c: DiscountCode): PromoStatus {
-  const now = MOCK_NOW.getTime();
-  if (!c.active) return 'DISABLED';
-  if (c.usageLimit !== undefined && c.used >= c.usageLimit) return 'EXHAUSTED';
-  if (new Date(c.expiresAt).getTime() < now) return 'EXPIRED';
-  if (new Date(c.startsAt).getTime() > now) return 'SCHEDULED';
-  return 'ACTIVE';
-}
+export type { PromoStatus };
 
 /** Form values use naira for money; the API stores kobo. */
 export const PromoInput = z
@@ -31,58 +22,35 @@ export const PromoInput = z
 export type PromoInput = z.input<typeof PromoInput>;
 export type PromoValues = z.output<typeof PromoInput>;
 
-export function listPromotions(): Promise<DiscountCode[]> {
-  return simulate(() => [...db.discountCodes].sort((a, b) => b.startsAt.localeCompare(a.startsAt)));
-}
+/** The Lagos calendar day (UTC+1, no daylight saving) of a timestamp, as a date input expects it. */
+export const lagosDay = (iso: string | number | Date): string => new Date(new Date(iso).getTime() + 3_600_000).toISOString().slice(0, 10);
 
-function toRecord(v: PromoValues, base: Partial<DiscountCode> = {}): DiscountCode {
+export const listPromotions = (): Promise<AdminDiscountCode[]> => http.get<AdminDiscountCode[]>('/admin/promotions');
+
+/** Bare dates mean the whole Lagos day: the server starts a code at 00:00 and runs an end date to 23:59:59. */
+function toInput(v: PromoValues): DiscountCodeInput {
   return {
-    id: base.id ?? uid('dc'),
     code: v.code.toUpperCase(),
     type: v.type,
     value: v.type === 'FIXED' ? Math.round(v.value * 100) : Math.round(v.value),
     minOrder: Math.round(v.minOrder * 100),
-    usageLimit: v.usageLimit === '' || v.usageLimit === undefined ? undefined : v.usageLimit,
-    used: base.used ?? 0,
-    startsAt: new Date(`${v.startsAt}T00:00:00.000Z`).toISOString(),
-    expiresAt: new Date(`${v.expiresAt}T23:59:59.000Z`).toISOString(),
+    ...(v.usageLimit === '' || v.usageLimit === undefined ? {} : { usageLimit: v.usageLimit }),
+    startsAt: v.startsAt,
+    expiresAt: v.expiresAt,
     active: v.active,
   };
 }
 
-export function savePromotion(values: PromoValues, id?: string): Promise<DiscountCode> {
-  return simulate(() => {
-    const code = values.code.toUpperCase();
-    if (db.discountCodes.some((c) => c.code === code && c.id !== id)) throw new ApiError(`Code ${code} already exists.`, 409);
-    if (id) {
-      const i = db.discountCodes.findIndex((c) => c.id === id);
-      if (i < 0) throw new ApiError('Promotion not found.', 404);
-      db.discountCodes[i] = toRecord(values, db.discountCodes[i]);
-      audit('promotion.updated', code);
-      return db.discountCodes[i];
-    }
-    const rec = toRecord(values);
-    db.discountCodes.unshift(rec);
-    audit('promotion.created', code);
-    return rec;
-  });
+/** Creates a code, or updates one. Pass the `updatedAt` the form was loaded with so a concurrent edit is refused instead of overwritten. */
+export function savePromotion(values: PromoValues, id?: string, loadedUpdatedAt?: string): Promise<AdminDiscountCode> {
+  const body = toInput(values);
+  return id
+    ? http.put<AdminDiscountCode>(`/admin/promotions/${encodeURIComponent(id)}`, body, loadedUpdatedAt ? { headers: { 'If-Match': loadedUpdatedAt } } : undefined)
+    : http.post<AdminDiscountCode>('/admin/promotions', body);
 }
 
-export function setPromotionActive(id: string, active: boolean): Promise<DiscountCode> {
-  return simulate(() => {
-    const c = db.discountCodes.find((x) => x.id === id);
-    if (!c) throw new ApiError('Promotion not found.', 404);
-    c.active = active;
-    audit(active ? 'promotion.enabled' : 'promotion.disabled', c.code);
-    return c;
-  });
-}
+export const setPromotionActive = (id: string, active: boolean): Promise<AdminDiscountCode> =>
+  http.patch<AdminDiscountCode>(`/admin/promotions/${encodeURIComponent(id)}/active`, { active });
 
-export function deletePromotion(id: string): Promise<void> {
-  return simulate(() => {
-    const i = db.discountCodes.findIndex((x) => x.id === id);
-    if (i < 0) throw new ApiError('Promotion not found.', 404);
-    const [c] = db.discountCodes.splice(i, 1);
-    audit('promotion.deleted', c.code);
-  });
-}
+/** A code that was used is hidden instead of erased, so past orders keep their reference. */
+export const deletePromotion = (id: string): Promise<void> => http.delete<void>(`/admin/promotions/${encodeURIComponent(id)}`);

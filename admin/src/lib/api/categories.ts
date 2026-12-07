@@ -1,5 +1,6 @@
+/** Category management against the real API (API_CONTRACT 4.3). */
 import type { Category } from '@sirlawglobal/contracts';
-import { ApiError, audit, db, simulate, uid } from './db';
+import { http } from './client';
 
 export interface CategoryInput {
   name: string;
@@ -9,50 +10,12 @@ export interface CategoryInput {
   parentId: string | null;
 }
 
-export function syncCategoryCounts() {
-  for (const c of db.categories) c.productCount = db.products.filter((p) => p.categoryId === c.id).length;
-}
+/** All categories including subcategories; `productCount` counts products of every status. */
+export const listAdminCategories = (): Promise<Category[]> => http.get<Category[]>('/admin/categories');
 
-export function listAdminCategories(): Promise<Category[]> {
-  return simulate(() => {
-    syncCategoryCounts();
-    return db.categories.map((c) => ({ ...c }));
-  });
-}
+export const createCategory = (input: CategoryInput): Promise<Category> => http.post<Category>('/admin/categories', input);
 
-function assertUniqueSlug(slug: string, ignoreId?: string) {
-  if (db.categories.some((c) => c.slug === slug && c.id !== ignoreId)) throw new ApiError('Another category already uses that slug.', 409);
-}
+export const updateCategory = (id: string, input: CategoryInput): Promise<Category> => http.put<Category>(`/admin/categories/${encodeURIComponent(id)}`, input);
 
-export function createCategory(input: CategoryInput): Promise<Category> {
-  return simulate(() => {
-    assertUniqueSlug(input.slug);
-    const c: Category = { id: uid('cat'), ...input, productCount: 0 };
-    db.categories.push(c);
-    audit('category.created', c.name);
-    return c;
-  });
-}
-
-export function updateCategory(id: string, input: CategoryInput): Promise<Category> {
-  return simulate(() => {
-    const c = db.categories.find((x) => x.id === id);
-    if (!c) throw new ApiError('Category not found', 404);
-    if (input.parentId === id) throw new ApiError('A category cannot be its own parent.', 400);
-    assertUniqueSlug(input.slug, id);
-    Object.assign(c, input);
-    audit('category.updated', c.name);
-    return { ...c };
-  });
-}
-
-export function deleteCategory(id: string): Promise<void> {
-  return simulate(() => {
-    const c = db.categories.find((x) => x.id === id);
-    if (!c) throw new ApiError('Category not found', 404);
-    if (db.products.some((p) => p.categoryId === id)) throw new ApiError('This category still has products. Move or archive them first.', 409);
-    if (db.categories.some((x) => x.parentId === id)) throw new ApiError('This category has subcategories. Remove them first.', 409);
-    db.categories = db.categories.filter((x) => x.id !== id);
-    audit('category.deleted', c.name);
-  });
-}
+/** 409 while the category still has products or subcategories. */
+export const deleteCategory = (id: string): Promise<void> => http.delete<void>(`/admin/categories/${encodeURIComponent(id)}`);

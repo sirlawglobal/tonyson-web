@@ -7,7 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { getSettings, saveSettings } from '@/lib/api/settings';
-import type { StoreSettings } from '@/lib/api';
+import type { StoreSettings } from '@/lib/api/settings';
 import { PageHeader } from '@/components/page-header';
 import { RequirePermission } from '@/components/shell';
 import { Button } from '@/components/ui/button';

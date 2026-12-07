@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { ProductImage } from '@/components/product-image';
 import Link from 'next/link';
 import { Tag, Trash2, Truck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,12 +13,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/states';
 import { validatePromo } from '@/lib/api';
 import { useCart } from '@/lib/cart';
+import { loadPromo, savePromo } from '@/lib/promo-storage';
 import { useCartPricing } from '@/lib/queries';
 
 export default function CartPage() {
   const cart = useCart();
   const [code, setCode] = React.useState('');
   const [promo, setPromo] = React.useState<string>();
+  // A code applied earlier in this tab is still applied (read after mount, so the server and browser render the same).
+  React.useEffect(() => {
+    const saved = loadPromo();
+    if (saved) { setPromo(saved); setCode(saved); }
+  }, []);
   const { data, isLoading, isError, refetch } = useCartPricing(cart.items, promo);
 
   if (cart.items.length === 0) {
@@ -26,8 +33,12 @@ export default function CartPage() {
   if (isError) return <ErrorState onRetry={() => refetch()} />;
 
   const apply = async () => {
-    const res = await validatePromo(code, data?.subtotal ?? 0);
-    if (res.valid) { setPromo(code.trim().toUpperCase()); toast.success(res.message); } else toast.error(res.message);
+    try {
+      const res = await validatePromo(code, data?.subtotal ?? 0);
+      if (res.valid) { const applied = code.trim().toUpperCase(); setPromo(applied); savePromo(applied); toast.success(res.message); } else toast.error(res.message);
+    } catch {
+      toast.error('Could not check that code. Please try again.');
+    }
   };
   const threshold = data?.freeDeliveryThreshold ?? 2_500_000;
   const subtotal = data?.subtotal ?? 0;
@@ -46,8 +57,7 @@ export default function CartPage() {
               ? Array.from({ length: 3 }, (_, i) => <li key={i} className="flex gap-4 p-4"><Skeleton className="h-20 w-20" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/4" /></div></li>)
               : data?.lines.map((l) => (
                   <li key={`${l.productId}:${l.variantId ?? ''}`} className="flex gap-4 p-4">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={l.image} alt="" className="h-20 w-20 shrink-0 rounded-2xl bg-muted object-cover" />
+                    <ProductImage src={l.image} className="h-20 w-20 shrink-0 rounded-2xl bg-muted object-cover" />
                     <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 sm:flex-row sm:items-center">
                       <div className="min-w-0">
                         <p className="line-clamp-2 font-semibold">{l.name}</p>

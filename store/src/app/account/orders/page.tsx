@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Card, fmtDate, OrderStatusBadge, PageTitle } from '@/components/account/common';
+import { ProductImage } from '@/components/product-image';
 import { useMyOrders } from '@/lib/account-queries';
 import { cn } from '@/lib/utils';
 
@@ -47,8 +48,7 @@ export default function OrdersPage() {
                     <p className="mt-1 text-sm text-muted-foreground">{fmtDate(o.createdAt)} · {o.items.length} {o.items.length === 1 ? 'item' : 'items'}</p>
                     <div className="mt-3 flex -space-x-2">
                       {o.items.slice(0, 5).map((i, k) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img key={k} src={i.image} alt="" className="h-10 w-10 rounded-full border-2 border-surface bg-muted object-cover" />
+                        <ProductImage key={k} src={i.image} className="h-10 w-10 rounded-full border-2 border-surface bg-muted object-cover" />
                       ))}
                       {o.items.length > 5 && <span className="grid h-10 w-10 place-items-center rounded-full border-2 border-surface bg-muted text-xs font-bold">+{o.items.length - 5}</span>}
                     </div>

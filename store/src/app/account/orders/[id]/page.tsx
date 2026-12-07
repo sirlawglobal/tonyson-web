@@ -2,18 +2,24 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Check, MapPin, RotateCcw, Truck, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { canTransition, formatNaira, ORDER_STATUS_LABEL, type Order, type OrderStatus } from '@sirlawglobal/contracts';
-import { staff } from '@/mocks';
+import { formatNaira, ORDER_STATUS_LABEL, type Order, type OrderStatus } from '@sirlawglobal/contracts';
+import { ProductImage } from '@/components/product-image';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Card, fmtDateTime, Modal, OrderStatusBadge } from '@/components/account/common';
 import { useCancelOrder, useMyOrder } from '@/lib/account-queries';
+import { retryPayment } from '@/lib/api/account';
+import { ApiError } from '@/lib/api/client';
+import { goToPayment } from '@/lib/payment-redirect';
 import { useCart } from '@/lib/cart';
 import { cn } from '@/lib/utils';
+
+/** A customer can cancel until staff start processing the order. */
+const CUSTOMER_CANCELLABLE: OrderStatus[] = ['PENDING_PAYMENT', 'PAYMENT_FAILED', 'PAID', 'CONFIRMED'];
 
 const HAPPY: OrderStatus[] = ['PENDING_PAYMENT', 'PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'READY_FOR_DISPATCH', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 
@@ -70,14 +76,24 @@ export default function OrderDetailPage() {
   const { data: order, isLoading, isError, refetch } = useMyOrder(id);
   const cart = useCart();
   const cancel = useCancelOrder();
+  const router = useRouter();
+  const [paying, setPaying] = React.useState(false);
   const [confirm, setConfirm] = React.useState(false);
 
   if (isError) return <ErrorState onRetry={() => refetch()} />;
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-80 rounded-3xl" /></div>;
   if (!order) return <EmptyState title="Order not found" action={<Button asChild><Link href="/account/orders">Back to orders</Link></Button>} />;
 
-  const rider = staff.find((s) => s.id === order.riderId);
-  const cancellable = canTransition(order.status, 'CANCELLED');
+  const cancellable = CUSTOMER_CANCELLABLE.includes(order.status);
+  const payAgain = async () => {
+    setPaying(true);
+    try {
+      goToPayment((await retryPayment(order.id)).authorizationUrl, router.push);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Could not open the payment page. Please try again.');
+      setPaying(false);
+    }
+  };
   const reorder = () => {
     order.items.forEach((i) => cart.add(i.productId, i.quantity, i.variantId));
     cart.setDrawerOpen(true);
@@ -103,8 +119,7 @@ export default function OrderDetailPage() {
             <ul className="divide-y divide-border">
               {order.items.map((i, k) => (
                 <li key={k} className="flex items-center gap-3 py-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={i.image} alt="" className="h-14 w-14 rounded-xl bg-muted object-cover" />
+                  <ProductImage src={i.image} className="h-14 w-14 rounded-xl bg-muted object-cover" />
                   <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{i.name}</p><p className="text-xs text-muted-foreground">{i.quantity} × {formatNaira(i.unitPrice)}{i.variantLabel ? ` · ${i.variantLabel}` : ''}</p></div>
                   <span className="font-display font-bold">{formatNaira(i.lineTotal)}</span>
                 </li>
@@ -127,17 +142,19 @@ export default function OrderDetailPage() {
           <Card>
             <h2 className="mb-2 flex items-center gap-2 font-display text-lg font-bold"><MapPin className="h-4 w-4 text-brand" aria-hidden />Delivery address</h2>
             <address className="text-sm not-italic leading-relaxed text-muted-foreground"><span className="font-semibold text-foreground">{order.address.recipient}</span><br />{order.address.line1}{order.address.line2 ? `, ${order.address.line2}` : ''}<br />{order.address.area}, {order.address.city}<br />{order.address.phone}</address>
-            {rider && <p className="mt-3 flex items-center gap-2 rounded-2xl bg-brand-soft p-3 text-sm font-semibold text-brand-deep"><Truck className="h-4 w-4" aria-hidden />Rider: {rider.name}</p>}
+            {order.riderId && <p className="mt-3 flex items-center gap-2 rounded-2xl bg-brand-soft p-3 text-sm font-semibold text-brand-deep"><Truck className="h-4 w-4" aria-hidden />A rider has been assigned</p>}
           </Card>
           <div className="flex flex-col gap-2">
-            <Button size="lg" onClick={reorder}><RotateCcw className="h-4 w-4" aria-hidden />Reorder</Button>
+            {order.status === 'PAYMENT_FAILED' && <Button size="lg" variant="accent" onClick={payAgain} disabled={paying}>{paying ? 'Opening…' : 'Pay again'}</Button>}
+            {order.status === 'PENDING_PAYMENT' && <Button asChild size="lg" variant="accent"><Link href={`/checkout/return?reference=${encodeURIComponent(order.paymentReference)}`}>Complete payment</Link></Button>}
+            <Button size="lg" variant={order.status === 'PENDING_PAYMENT' || order.status === 'PAYMENT_FAILED' ? 'outline' : 'primary'} onClick={reorder}><RotateCcw className="h-4 w-4" aria-hidden />Reorder</Button>
             {cancellable && <Button size="lg" variant="outline" onClick={() => setConfirm(true)}>Cancel order</Button>}
           </div>
         </div>
       </div>
 
       <Modal open={confirm} onClose={() => setConfirm(false)} title="Cancel this order?">
-        <p className="text-sm text-muted-foreground">Cancelling releases your items back to stock. If you’ve paid, a refund will be started automatically.</p>
+        <p className="text-sm text-muted-foreground">Cancelling releases your items back to stock. If you’ve already paid, your refund starts automatically.</p>
         <div className="mt-6 flex gap-3">
           <Button variant="outline" className="flex-1" onClick={() => setConfirm(false)} disabled={cancel.isPending}>Keep order</Button>
           <Button
@@ -146,7 +163,7 @@ export default function OrderDetailPage() {
             disabled={cancel.isPending}
             onClick={() =>
               cancel.mutate(order.id, {
-                onSuccess: () => { setConfirm(false); toast.success('Order cancelled', { description: order.paymentStatus === 'SUCCESS' ? 'Your refund will be processed shortly.' : undefined }); },
+                onSuccess: () => { setConfirm(false); toast.success('Order cancelled', { description: order.paymentStatus === 'SUCCESS' ? 'Your refund has started. It can take a few days to reach your bank.' : undefined }); },
                 onError: (e) => { setConfirm(false); toast.error(e instanceof Error ? e.message : 'Could not cancel this order.'); },
               })
             }

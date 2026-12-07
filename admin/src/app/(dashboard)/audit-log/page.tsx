@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { listAuditActions, listAuditEntries } from '@/lib/api/audit';
-import type { AuditEntry } from '@/lib/api';
+import type { AuditEntry } from '@sirlawglobal/contracts';
 import { PageHeader } from '@/components/page-header';
 import { RequirePermission } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';

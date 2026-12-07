@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Bell, MapPin, ShoppingBag, User } from 'lucide-react';
+import { FreeDeliveryOver } from '@/components/free-delivery-over';
 import { Logo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { SearchBox } from '@/components/search-box';
@@ -19,7 +20,7 @@ export function Header() {
     <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl">
       <div className="hidden bg-brand-deep text-xs text-white md:block dark:bg-brand-soft dark:text-brand-deep">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-1.5">
-          <span>🚚 Free delivery on orders over ₦25,000</span>
+          <span>🚚 Free delivery <FreeDeliveryOver /></span>
           <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" aria-hidden /> Delivering across Lagos</span>
         </div>
       </div>

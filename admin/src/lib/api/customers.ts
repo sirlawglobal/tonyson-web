@@ -1,70 +1,22 @@
-import type { Order, Paginated, User } from '@sirlawglobal/contracts';
-import { ApiError, audit, byNewest, db, paginate, simulate, type AdminReferral, type LedgerEntry } from './db';
+/** Customers against the real API (API_CONTRACT 4.5). Reward points and referrals arrive with the rewards phase. */
+import type { CustomerRow, Order, Paginated } from '@sirlawglobal/contracts';
+import { http } from './client';
+import { queryString } from './products';
 
-export interface CustomerRow extends User {
-  orderCount: number;
-  lifetimeSpend: number;
-  suspended: boolean;
-}
-
-/** Local to the dummy phase: the real backend stores this on the user. */
-const suspended = new Set<string>();
-
-const isSpend = (o: Order) => o.paymentStatus === 'SUCCESS' && o.status !== 'REFUNDED' && o.status !== 'CANCELLED';
-
-function toRow(c: User): CustomerRow {
-  const mine = db.orders.filter((o) => o.customerId === c.id);
-  return {
-    ...c,
-    orderCount: mine.length,
-    lifetimeSpend: mine.filter(isSpend).reduce((s, o) => s + o.total, 0),
-    suspended: suspended.has(c.id),
-  };
-}
+export type { CustomerRow };
 
 export function listCustomerRows(q = '', page = 1, pageSize = 15): Promise<Paginated<CustomerRow>> {
-  return simulate(() => {
-    const term = q.trim().toLowerCase();
-    const rows = byNewest(db.customers).filter(
-      (c) => !term || c.name.toLowerCase().includes(term) || c.email.toLowerCase().includes(term) || c.phone.includes(term),
-    );
-    const p = paginate(rows, page, pageSize);
-    return { ...p, items: p.items.map(toRow) };
-  });
+  return http.get<Paginated<CustomerRow>>(`/admin/customers${queryString({ q: q.trim(), page, pageSize })}`);
 }
 
 export interface CustomerDetail {
   customer: CustomerRow;
+  /** The customer's latest 100 orders, newest first. */
   orders: Order[];
-  points: { balance: number; lifetimeEarned: number; ledger: LedgerEntry[] };
-  referrals: AdminReferral[];
 }
 
-export function getCustomer(id: string): Promise<CustomerDetail> {
-  return simulate(() => {
-    const c = db.customers.find((x) => x.id === id);
-    if (!c) throw new ApiError('Customer not found', 404);
-    const ledger = db.ledger.filter((e) => e.customerId === id);
-    return {
-      customer: toRow(c),
-      orders: byNewest(db.orders.filter((o) => o.customerId === id)),
-      points: {
-        balance: ledger.reduce((s, e) => s + e.points, 0),
-        lifetimeEarned: ledger.filter((e) => e.points > 0).reduce((s, e) => s + e.points, 0),
-        ledger: ledger.slice(0, 8),
-      },
-      referrals: db.referrals.filter((r) => r.referrerId === id),
-    };
-  });
-}
+export const getCustomer = (id: string): Promise<CustomerDetail> => http.get<CustomerDetail>(`/admin/customers/${encodeURIComponent(id)}`);
 
-export function setCustomerSuspended(id: string, value: boolean): Promise<CustomerRow> {
-  return simulate(() => {
-    const c = db.customers.find((x) => x.id === id);
-    if (!c) throw new ApiError('Customer not found', 404);
-    if (value) suspended.add(id);
-    else suspended.delete(id);
-    audit(value ? 'customer.suspended' : 'customer.reactivated', c.name, c.email);
-    return toRow(c);
-  });
-}
+/** Needs `staff.manage`. A suspended customer is refused on every store request, so cannot order. */
+export const setCustomerSuspended = (id: string, suspended: boolean): Promise<CustomerRow> =>
+  http.patch<CustomerRow>(`/admin/customers/${encodeURIComponent(id)}/suspension`, { suspended });

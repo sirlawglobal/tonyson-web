@@ -7,6 +7,14 @@ import * as authApi from '@/lib/api/auth';
 
 export const useMyOrders = () => useQuery({ queryKey: ['my-orders'], queryFn: account.listMyOrders });
 export const useMyOrder = (id: string) => useQuery({ queryKey: ['my-order', id], queryFn: () => account.getMyOrder(id) });
+/** The payment for a checkout reference. Polls every 2 seconds while it is still pending (the page also offers test buttons in test mode). */
+export const useVerifyPayment = (reference: string) =>
+  useQuery({
+    queryKey: ['payment', reference],
+    queryFn: () => account.verifyPayment(reference),
+    enabled: !!reference,
+    refetchInterval: (q) => (q.state.data?.paymentStatus === 'PENDING' ? 2000 : false),
+  });
 export const useAddresses = () => useQuery({ queryKey: ['addresses'], queryFn: account.listAddresses });
 export const useRewards = () => useQuery({ queryKey: ['rewards'], queryFn: account.getRewards });
 export const useNotifications = () => useQuery({ queryKey: ['notifications'], queryFn: account.listNotifications });
@@ -44,6 +52,6 @@ export function useCancelOrder() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => account.cancelOrder(id),
-    onSuccess: () => Promise.all(['my-orders', 'my-order', 'rewards'].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
+    onSuccess: () => Promise.all(['my-orders', 'my-order', 'payment'].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
   });
 }

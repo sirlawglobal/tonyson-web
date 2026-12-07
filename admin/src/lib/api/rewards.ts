@@ -1,5 +1,10 @@
+/** Loyalty rules, referrals and the points ledger against the real API (API_CONTRACT 4.9). */
 import { z } from 'zod';
-import { ApiError, audit, db, nowIso, simulate, uid, type AdminReferral, type LedgerEntry, type LoyaltyRules, type ReferralStatus } from './db';
+import type { AdminReferral, LedgerEntry, LoyaltyRules, ReferralStatus } from '@sirlawglobal/contracts';
+import { http } from './client';
+import { queryString } from './products';
+
+export type { AdminReferral, LedgerEntry, LoyaltyRules, ReferralStatus };
 
 export const LoyaltyRulesInput = z.object({
   pointsPerNaira: z.coerce.number({ invalid_type_error: 'Enter a number' }).min(0, 'Cannot be negative').max(10),
@@ -15,43 +20,34 @@ export const LoyaltyRulesInput = z.object({
 export type LoyaltyRulesInput = z.input<typeof LoyaltyRulesInput>;
 export type LoyaltyRulesValues = z.output<typeof LoyaltyRulesInput>;
 
-export function getLoyaltyRules(): Promise<LoyaltyRules> {
-  return simulate(() => structuredClone(db.loyalty));
-}
+export const getLoyaltyRules = (): Promise<LoyaltyRules> => http.get<LoyaltyRules>('/admin/rewards/rules');
 
-export function saveLoyaltyRules(v: LoyaltyRulesValues): Promise<LoyaltyRules> {
-  return simulate(() => {
-    db.loyalty = {
-      pointsPerNaira: v.pointsPerNaira,
-      pointValueKobo: Math.round(v.pointValueNaira * 100),
-      referralRewardPoints: v.referralRewardPoints,
-      referralMinOrderKobo: Math.round(v.referralMinOrderNaira * 100),
-      tiers: [
-        { name: 'BRONZE', minPoints: 0 },
-        { name: 'SILVER', minPoints: v.silver },
-        { name: 'GOLD', minPoints: v.gold },
-        { name: 'PLATINUM', minPoints: v.platinum },
-      ],
-    };
-    audit('rewards.rules_updated', 'Loyalty rules');
-    return structuredClone(db.loyalty);
-  });
+/**
+ * Saves the rules as a new version that applies to orders placed from now on. Pass the `updatedAt` the form was loaded with:
+ * if someone else saved in between, the server answers 409 instead of silently overwriting their change.
+ */
+export function saveLoyaltyRules(v: LoyaltyRulesValues, loadedUpdatedAt?: string): Promise<LoyaltyRules> {
+  const body: LoyaltyRules = {
+    pointsPerNaira: v.pointsPerNaira,
+    pointValueKobo: Math.round(v.pointValueNaira * 100),
+    referralRewardPoints: v.referralRewardPoints,
+    referralMinOrderKobo: Math.round(v.referralMinOrderNaira * 100),
+    tiers: [
+      { name: 'BRONZE', minPoints: 0 },
+      { name: 'SILVER', minPoints: v.silver },
+      { name: 'GOLD', minPoints: v.gold },
+      { name: 'PLATINUM', minPoints: v.platinum },
+    ],
+  };
+  return http.put<LoyaltyRules>('/admin/rewards/rules', body, loadedUpdatedAt ? { headers: { 'If-Match': loadedUpdatedAt } } : undefined);
 }
 
 /* ------------------------------- Referrals ------------------------------- */
-export type { AdminReferral, LedgerEntry, ReferralStatus } from './db';
-
-export function listReferrals(status: ReferralStatus | 'ALL' = 'ALL'): Promise<AdminReferral[]> {
-  return simulate(() => db.referrals.filter((r) => status === 'ALL' || r.status === status));
-}
+export const listReferrals = (status: ReferralStatus | 'ALL' = 'ALL'): Promise<AdminReferral[]> =>
+  http.get<AdminReferral[]>(`/admin/rewards/referrals${queryString({ status })}`);
 
 /* --------------------------------- Ledger -------------------------------- */
-export function listLedger(q = ''): Promise<LedgerEntry[]> {
-  return simulate(() => {
-    const term = q.trim().toLowerCase();
-    return db.ledger.filter((e) => !term || e.customerName.toLowerCase().includes(term) || e.description.toLowerCase().includes(term));
-  });
-}
+export const listLedger = (q = ''): Promise<LedgerEntry[]> => http.get<LedgerEntry[]>(`/admin/rewards/ledger${queryString({ q: q.trim() || undefined })}`);
 
 export const AdjustInput = z.object({
   customerId: z.string().min(1, 'Choose a customer'),
@@ -61,17 +57,8 @@ export const AdjustInput = z.object({
 export type AdjustInput = z.input<typeof AdjustInput>;
 export type AdjustValues = z.output<typeof AdjustInput>;
 
-export function adjustPoints(v: AdjustValues): Promise<LedgerEntry> {
-  return simulate(() => {
-    const c = db.customers.find((x) => x.id === v.customerId);
-    if (!c) throw new ApiError('Customer not found.', 404);
-    const entry: LedgerEntry = { id: uid('led'), customerId: c.id, customerName: c.name, type: 'ADJUSTMENT', points: v.points, description: v.reason, createdAt: nowIso() };
-    db.ledger.unshift(entry);
-    audit('rewards.points_adjusted', c.name, `${v.points > 0 ? '+' : ''}${v.points} pts: ${v.reason}`);
-    return entry;
-  });
-}
+/** Every click is a new adjustment, so it gets a fresh Idempotency-Key; a repeat of the same request cannot apply twice. A balance cannot go below zero. */
+export const adjustPoints = (v: AdjustValues): Promise<LedgerEntry> => http.post<LedgerEntry>('/admin/rewards/adjustments', v, { headers: { 'Idempotency-Key': crypto.randomUUID() } });
 
-export function listCustomerOptions(): Promise<{ id: string; name: string }[]> {
-  return simulate(() => db.customers.map((c) => ({ id: c.id, name: c.name })));
-}
+/** Customers for the picker (up to 200 by name). */
+export const listCustomerOptions = (): Promise<{ id: string; name: string }[]> => http.get<{ id: string; name: string }[]>('/admin/customers/options');

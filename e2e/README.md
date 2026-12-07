@@ -22,3 +22,18 @@ API_LOG=/tmp/api.log SEED_ADMIN_EMAIL=admin-e2e@example.com SEED_ADMIN_PASSWORD=
 
 Optional: `SHOTS=./shots` saves screenshots (and a screenshot of every failure), `CHROME_PATH`, `STORE_URL`, `ADMIN_URL`, `API_URL`.
 The first run is slow because the Next dev servers compile each route on first request; the test warms them up first.
+
+## Delivery, rewards and campaigns (`npm run test:delivery`)
+
+`delivery-rewards.mjs` drives the Phase 10 screens in the same way (13 checks): adding and editing riders, the rule that an order cannot go out
+without a rider, assigning one, a friend registering from a referral link, points and the referral reward appearing on the store pages after
+delivery, an admin points adjustment, the rewards rules (including a stale save being refused), a refund taking points back, and campaigns.
+It needs the same stack as the other tests. Points are credited by the background processing, so run the API with its dispatcher on (the default).
+
+Two things to know before running any of these against a stack you start by hand:
+- **Email:** the API loads `api/.env`, which may select the real Brevo provider. Export `EMAIL_PROVIDER=console` so test sign-ups do not try to send real email.
+- **Rate limit:** `/auth/register` allows 5 per hour per IP (counted in the API's memory), and each of these tests registers a few accounts. Restart the API between runs if you hit a 429.
+
+## Notifications, dashboard and analytics (`npm run test:notifications`)
+
+`notifications-analytics.mjs` (8 checks): an order that moves along tells the customer in the notification centre, marking read sticks after a reload, preferences are saved on the server (and push and SMS say they do nothing), an admin broadcast reaches real customers (SMS and push are not offered, the audience count is real), a scheduled message waits, and the dashboard and analytics show the real figures. Run the API with `EMAIL_PROVIDER=console`.

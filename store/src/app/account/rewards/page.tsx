@@ -13,7 +13,9 @@ export default function RewardsPage() {
   const { data, isLoading, isError, refetch } = useRewards();
   if (isError) return <ErrorState onRetry={() => refetch()} />;
   const a = data?.account;
-  const pct = a ? Math.min(100, Math.round((a.balance / a.nextTierAt) * 100)) : 0;
+  // Tiers follow points EVER earned (spending points never lowers a tier). The top tier answers with its own start, so progress is full.
+  const topTier = !!a && a.lifetimeEarned >= a.nextTierAt;
+  const pct = a ? (topTier ? 100 : Math.min(100, Math.round((a.lifetimeEarned / a.nextTierAt) * 100))) : 0;
 
   return (
     <div>
@@ -26,7 +28,7 @@ export default function RewardsPage() {
               <span className="rounded-full bg-white/15 px-4 py-1.5 text-sm font-bold">{a.tier} tier</span>
             </div>
             <div className="mt-5 h-3 overflow-hidden rounded-full bg-white/20" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to next tier"><div className="h-full rounded-full bg-gold transition-all duration-700" style={{ width: `${pct}%` }} /></div>
-            <p className="mt-2 text-sm opacity-85">{a.balance >= a.nextTierAt ? 'Top tier reached' : `${(a.nextTierAt - a.balance).toLocaleString('en-NG')} points to the next tier`} · {a.lifetimeEarned.toLocaleString('en-NG')} earned all time</p>
+            <p className="mt-2 text-sm opacity-85">{topTier ? 'Top tier reached' : `${(a.nextTierAt - a.lifetimeEarned).toLocaleString('en-NG')} more points earned to reach the next tier`} · {a.lifetimeEarned.toLocaleString('en-NG')} earned all time</p>
           </>
         )}
       </Card>
@@ -34,7 +36,9 @@ export default function RewardsPage() {
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Card>
           <h2 className="mb-3 font-display text-lg font-bold">Points history</h2>
-          {isLoading ? <Skeleton className="h-40" /> : (
+          {isLoading ? <Skeleton className="h-40" /> : data?.transactions.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No points yet. You earn points when an order is delivered.</p>
+          ) : (
             <ul className="divide-y divide-border">
               {data?.transactions.map((t) => {
                 const credit = t.points > 0;
@@ -52,9 +56,9 @@ export default function RewardsPage() {
         <Card>
           <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><Sparkles className="h-4 w-4 text-gold" aria-hidden />How to earn</h2>
           <ul className="space-y-4 text-sm">
-            <li className="flex gap-3"><ShoppingBasket className="h-5 w-5 shrink-0 text-brand" aria-hidden /><span><strong>Shop:</strong> earn 1 point for every ₦100 you spend.</span></li>
-            <li className="flex gap-3"><Gift className="h-5 w-5 shrink-0 text-brand" aria-hidden /><span><strong>Refer:</strong> get 500 points when a friend completes their first order.</span></li>
-            <li className="flex gap-3"><Sparkles className="h-5 w-5 shrink-0 text-brand" aria-hidden /><span><strong>Redeem:</strong> use points at checkout; 100 points = ₦100 off.</span></li>
+            <li className="flex gap-3"><ShoppingBasket className="h-5 w-5 shrink-0 text-brand" aria-hidden /><span><strong>Shop:</strong> earn points on every order, once it has been delivered.</span></li>
+            <li className="flex gap-3"><Gift className="h-5 w-5 shrink-0 text-brand" aria-hidden /><span><strong>Refer:</strong> earn bonus points when a friend’s first order is delivered.</span></li>
+            <li className="flex gap-3"><Sparkles className="h-5 w-5 shrink-0 text-brand" aria-hidden /><span><strong>Redeem:</strong> spending points at checkout is coming soon. Your points keep building until then.</span></li>
           </ul>
           <Button asChild variant="soft" className="mt-5 w-full"><Link href="/account/referrals">Invite friends</Link></Button>
         </Card>

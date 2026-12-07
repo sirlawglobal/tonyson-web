@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, Trash2, Upload } from 'lucide-react';
+import { toast } from 'sonner';
 import { ProductStatus, type Product } from '@sirlawglobal/contracts';
-import { placeholderImage } from '@/mocks';
 import { useQuery } from '@tanstack/react-query';
 import { listAdminCategories } from '@/lib/api/categories';
 import type { ProductInput } from '@/lib/api/products';
+import { imageProblem, uploadImage } from '@/lib/api/uploads';
 import { useRole } from '@/lib/role-context';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -109,7 +110,8 @@ export function ProductForm({
         }
       : { name: '', slug: '', description: '', categoryId: '', sku: '', unit: '', stock: 0, lowStockThreshold: 10, status: 'DRAFT', featured: false, onPromotion: false, bestSeller: false, keywords: '', variants: [] },
   });
-  const variants = useFieldArray({ control, name: 'variants' });
+  const variants = useFieldArray({ control, name: 'variants', keyName: 'rhfKey' });
+  const existingVariantIds = new Set(product?.variants.map((v) => v.id));
   const name = watch('name');
   const variantValues = watch('variants');
   const hasVariants = variantValues.length > 0;
@@ -121,7 +123,6 @@ export function ProductForm({
   const flags = watch(['featured', 'onPromotion', 'bestSeller']);
 
   const submit = handleSubmit((v) => {
-    const cat = categories.data?.find((c) => c.id === v.categoryId);
     const input: ProductInput = {
       name: v.name,
       slug: v.slug,
@@ -139,12 +140,33 @@ export function ProductForm({
       onPromotion: v.onPromotion,
       bestSeller: v.bestSeller,
       keywords: v.keywords.split(',').map((k) => k.trim()).filter(Boolean),
-      images: images.length ? images : [placeholderImage('🛒', cat?.tint ?? '#E5E7EB')],
+      images,
       variants: v.variants.map((x) => ({ ...x, sku: x.sku.toUpperCase(), price: toKobo(x.price) })),
       subcategory: product?.subcategory,
     };
     onSubmit(input);
   });
+
+  const [uploading, setUploading] = useState(false);
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setUploading(true);
+    try {
+      for (const file of Array.from(files)) {
+        const problem = imageProblem(file);
+        if (problem) {
+          toast.error(problem);
+          continue;
+        }
+        const url = await uploadImage(file, 'products');
+        setImages((a) => (a.length >= 8 ? a : [...a, url]));
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The image could not be uploaded.');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const addImageUrl = () => {
     const u = imageUrl.trim();
@@ -219,8 +241,8 @@ export function ProductForm({
                   <Input id="p-cost" type="number" step="0.01" inputMode="decimal" {...register('costPrice', { valueAsNumber: true })} />
                 </Field>
               )}
-              <Field label="Stock on hand" htmlFor="p-stock" error={err('stock')} hint={hasVariants ? 'Total of variant stock (edit the variants below)' : undefined}>
-                <Input id="p-stock" type="number" inputMode="numeric" readOnly={hasVariants} aria-invalid={!!errors.stock} {...register('stock', { valueAsNumber: true })} />
+              <Field label="Stock on hand" htmlFor="p-stock" error={err('stock')} hint={product ? 'Change stock in Inventory (every change is logged)' : hasVariants ? 'Total of variant stock (edit the variants below)' : 'Opening quantity'}>
+                <Input id="p-stock" type="number" inputMode="numeric" readOnly={hasVariants || !!product} aria-invalid={!!errors.stock} {...register('stock', { valueAsNumber: true })} />
               </Field>
               <Field label="Low-stock threshold" htmlFor="p-low" error={err('lowStockThreshold')}>
                 <Input id="p-low" type="number" inputMode="numeric" aria-invalid={!!errors.lowStockThreshold} {...register('lowStockThreshold', { valueAsNumber: true })} />
@@ -240,11 +262,11 @@ export function ProductForm({
               {variants.fields.map((f, i) => {
                 const ve = errors.variants?.[i];
                 return (
-                  <div key={f.id} className="grid grid-cols-2 gap-2 rounded-md border border-border p-3 sm:grid-cols-[1.2fr_1fr_1fr_80px_auto]">
+                  <div key={f.rhfKey} className="grid grid-cols-2 gap-2 rounded-md border border-border p-3 sm:grid-cols-[1.2fr_1fr_1fr_80px_auto]">
                     <Field label="Label" htmlFor={`v-l-${i}`} error={ve?.label?.message}><Input id={`v-l-${i}`} {...register(`variants.${i}.label`)} /></Field>
                     <Field label="Price (₦)" htmlFor={`v-p-${i}`} error={ve?.price?.message}><Input id={`v-p-${i}`} type="number" step="0.01" {...register(`variants.${i}.price`, { valueAsNumber: true })} /></Field>
                     <Field label="SKU" htmlFor={`v-s-${i}`} error={ve?.sku?.message}><Input id={`v-s-${i}`} className="uppercase" {...register(`variants.${i}.sku`)} /></Field>
-                    <Field label="Stock" htmlFor={`v-t-${i}`} error={ve?.stock?.message}><Input id={`v-t-${i}`} type="number" {...register(`variants.${i}.stock`, { valueAsNumber: true })} /></Field>
+                    <Field label={existingVariantIds.has(f.id) ? 'Stock (in Inventory)' : 'Opening stock'} htmlFor={`v-t-${i}`} error={ve?.stock?.message}><Input id={`v-t-${i}`} type="number" readOnly={existingVariantIds.has(f.id)} title={existingVariantIds.has(f.id) ? 'Change stock in Inventory, where every change is logged' : undefined} {...register(`variants.${i}.stock`, { valueAsNumber: true })} /></Field>
                     <div className="flex items-end"><Button size="icon" variant="ghost" aria-label={`Remove variant ${i + 1}`} onClick={() => variants.remove(i)}><Trash2 /></Button></div>
                   </div>
                 );
@@ -287,19 +309,29 @@ export function ProductForm({
                   </li>
                 ))}
               </ul>
-              {images.length === 0 && <p className="text-xs text-muted-foreground">No images yet. A placeholder is used if you save without any.</p>}
-              <div className="flex gap-2">
-                <Input aria-label="Image URL" placeholder="https://…" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addImageUrl(); } }} />
-                <Button variant="outline" onClick={addImageUrl}>Add</Button>
-              </div>
+              {images.length === 0 && <p className="text-xs text-muted-foreground">No images yet. The store shows a plain tile until you add one.</p>}
               <div>
-                <p className="mb-1 text-xs font-medium">Or generate a placeholder</p>
-                <div className="flex flex-wrap gap-1">
-                  {EMOJI.map((e) => {
-                    const tint = categories.data?.find((c) => c.id === watch('categoryId'))?.tint ?? '#E5E7EB';
-                    return <Button key={e} size="icon" variant="outline" aria-label={`Add ${e} placeholder`} onClick={() => setImages((a) => [...a, placeholderImage(e, tint)])}>{e}</Button>;
-                  })}
-                </div>
+                <input
+                  id="p-upload"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="sr-only"
+                  tabIndex={-1}
+                  disabled={uploading || images.length >= 8}
+                  onChange={(e) => {
+                    void onFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                <Button variant="outline" disabled={uploading || images.length >= 8} onClick={() => document.getElementById('p-upload')?.click()}>
+                  <Upload /> {uploading ? 'Uploading…' : 'Upload images'}
+                </Button>
+                <p className="mt-1 text-xs text-muted-foreground">JPG, PNG or WebP, up to 10 MB each. Up to 8 images; the first is the main photo.</p>
+              </div>
+              <div className="flex gap-2">
+                <Input aria-label="Image address" placeholder="Or paste an image address" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addImageUrl(); } }} />
+                <Button variant="outline" onClick={addImageUrl}>Add</Button>
               </div>
             </CardContent>
           </Card>

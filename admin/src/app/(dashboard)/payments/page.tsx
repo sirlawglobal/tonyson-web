@@ -53,12 +53,13 @@ function Payments() {
   const refund = useMutation({
     mutationFn: (v: { id: string; reason: string }) => refundOrder(v.id, v.reason),
     onSuccess: () => {
-      toast.success('Refund processed');
+      toast.success('Refund requested', { description: 'The order shows Refund pending until the payment provider confirms it.' });
       setTarget(null);
       setReason('');
       qc.invalidateQueries({ queryKey: ['payments'] });
       qc.invalidateQueries({ queryKey: ['orders'] });
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -68,7 +69,16 @@ function Payments() {
     { key: 'ref', header: 'Reference', sortValue: (t) => t.reference, cell: (t) => <span className="font-mono text-xs">{t.reference}</span> },
     { key: 'order', header: 'Order', cell: (t) => <Link href={`/orders/${t.orderId}`} className="font-medium text-primary hover:underline">{t.orderNumber}</Link> },
     { key: 'customer', header: 'Customer', hideOnMobile: true, sortValue: (t) => t.customerName, cell: (t) => t.customerName },
-    { key: 'status', header: 'Status', cell: (t) => <PaymentBadge status={t.status} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (t) => (
+        <div className="flex flex-col items-start gap-1">
+          <PaymentBadge status={t.status} />
+          {t.orderStatus === 'REFUND_PENDING' && <span className="text-xs text-muted-foreground">Refund pending</span>}
+        </div>
+      ),
+    },
     { key: 'date', header: 'Date', hideOnMobile: true, sortValue: (t) => t.createdAt, cell: (t) => formatDate(t.createdAt) },
     { key: 'amount', header: 'Amount', align: 'right', sortValue: (t) => t.amount, cell: (t) => <span className="tabular-nums">{formatNaira(t.amount)}</span> },
     ...(canRefund
@@ -76,8 +86,9 @@ function Payments() {
           key: 'actions',
           header: 'Actions',
           align: 'right' as const,
-          cell: (t: Transaction) => (t.refundable || t.orderStatus === 'REFUND_PENDING'
-            ? <Button size="sm" variant="outline" onClick={() => setTarget(t)}>Refund</Button>
+          // The server decides: a completed payment whose order allows it, or a refund that failed and can be asked for again.
+          cell: (t: Transaction) => (t.refundable
+            ? <Button size="sm" variant="outline" onClick={() => setTarget(t)}>{t.orderStatus === 'REFUND_PENDING' ? 'Retry refund' : 'Refund'}</Button>
             : null),
         }]
       : []),
@@ -130,7 +141,7 @@ function Payments() {
         open={!!target}
         onClose={() => setTarget(null)}
         title={target ? `Refund ${target.orderNumber}` : 'Refund'}
-        description={target ? `${formatNaira(target.amount)} goes back to ${target.customerName}.` : undefined}
+        description={target ? `${formatNaira(target.amount)} goes back to ${target.customerName}. The order shows Refund pending until the payment provider confirms.` : undefined}
         size="sm"
         footer={
           <>
@@ -143,7 +154,7 @@ function Payments() {
                 if (target) refund.mutate({ id: target.orderId, reason: reason.trim() });
               }}
             >
-              {refund.isPending ? 'Refunding…' : 'Issue refund'}
+              {refund.isPending ? 'Requesting…' : 'Issue refund'}
             </Button>
           </>
         }

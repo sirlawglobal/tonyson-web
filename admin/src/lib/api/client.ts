@@ -152,7 +152,9 @@ async function toError(res: Response): Promise<ApiError> {
   const retry = res.headers.get('Retry-After');
   const message =
     res.status === 429 && retry ? `${body.message ?? 'Too many requests'} Try again in ${retry} seconds.` : (body.message ?? 'Something went wrong. Please try again.');
-  return new ApiError(message, res.status, body.code ?? (res.status === 401 ? 'UNAUTHENTICATED' : 'INTERNAL'), body.details);
+  // A validation or conflict answer carries the real reason per field; show the first one instead of a generic line.
+  const firstReason = body.code === 'VALIDATION_FAILED' || body.code === 'CONFLICT' ? Object.values(body.details ?? {})[0]?.[0] : undefined;
+  return new ApiError(firstReason ?? message, res.status, body.code ?? (res.status === 401 ? 'UNAUTHENTICATED' : 'INTERNAL'), body.details);
 }
 
 async function send(path: string, o: RequestOptions, token: string | null): Promise<Response> {

@@ -15,8 +15,8 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import type { SentNotification } from '@/lib/api/db';
-import { AUDIENCES, CHANNEL_LIMIT, NotificationInput, estimateRecipients, listSentNotifications, sendNotification } from '@/lib/api/notifications';
+import type { SentNotification } from '@sirlawglobal/contracts';
+import { AUDIENCES, CHANNEL_LIMIT, NotificationInput, SENDABLE_CHANNELS, estimateRecipients, listSentNotifications, sendNotification } from '@/lib/api/notifications';
 import { cn, formatDate } from '@/lib/utils';
 
 const CHANNEL_LABEL = { PUSH: 'Push', EMAIL: 'Email', SMS: 'SMS', IN_APP: 'In-app' } as const;
@@ -41,9 +41,11 @@ function Composer() {
     formState: { errors },
   } = useForm<NotificationInput, unknown, ReturnType<typeof NotificationInput.parse>>({
     resolver: zodResolver(NotificationInput),
-    defaultValues: { title: '', body: '', channel: 'PUSH', audience: 'ALL', when: 'NOW', scheduleAt: '' },
+    defaultValues: { title: '', body: '', channel: 'IN_APP', audience: 'ALL', when: 'NOW', scheduleAt: '' },
   });
   const v = watch();
+  // A count query on the server: who this would reach right now, after opt-outs for the chosen channel.
+  const estimate = useQuery({ queryKey: ['audience-estimate', v.audience, v.channel], queryFn: () => estimateRecipients(v.audience, v.channel) });
   const limit = CHANNEL_LIMIT[v.channel];
   const len = v.body?.length ?? 0;
 
@@ -51,7 +53,8 @@ function Composer() {
     mutationFn: sendNotification,
     onSuccess: (n) => {
       qc.invalidateQueries({ queryKey: ['sent-notifications'] });
-      toast.success(n.status === 'SCHEDULED' ? 'Notification scheduled' : `Sent to ${n.recipients.toLocaleString('en-NG')} customers`);
+      if (n.status === 'FAILED') toast.error('The message could not be delivered. Check the email provider and try again.');
+      else toast.success(n.status === 'SCHEDULED' ? 'Notification scheduled' : `Sent to ${n.recipients.toLocaleString('en-NG')} customers`);
       reset();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -65,10 +68,13 @@ function Composer() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Channel" htmlFor="n-channel">
                 <Select id="n-channel" {...register('channel')}>
-                  {Object.entries(CHANNEL_LABEL).map(([val, l]) => <option key={val} value={val}>{l}</option>)}
+                  {Object.entries(CHANNEL_LABEL).map(([val, l]) => {
+                    const ok = (SENDABLE_CHANNELS as string[]).includes(val);
+                    return <option key={val} value={val} disabled={!ok}>{l}{ok ? '' : ' (not set up yet)'}</option>;
+                  })}
                 </Select>
               </Field>
-              <Field label="Audience" htmlFor="n-aud" hint={`About ${estimateRecipients(v.audience).toLocaleString('en-NG')} recipients`}>
+              <Field label="Audience" htmlFor="n-aud" hint={estimate.data ? `Reaches ${estimate.data.recipients.toLocaleString('en-NG')} customers right now` : 'Counting recipients…'}>
                 <Select id="n-aud" {...register('audience')}>
                   {AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
                 </Select>

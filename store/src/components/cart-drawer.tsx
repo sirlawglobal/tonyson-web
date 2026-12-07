@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { ProductImage } from '@/components/product-image';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Truck, X } from 'lucide-react';
@@ -52,8 +53,7 @@ export function CartDrawer() {
                     ? Array.from({ length: 3 }, (_, i) => <li key={i} className="flex gap-3 py-4"><Skeleton className="h-16 w-16" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/3" /></div></li>)
                     : data?.lines.map((l) => (
                         <li key={`${l.productId}:${l.variantId ?? ''}`} className="flex gap-3 py-4">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={l.image} alt="" className="h-16 w-16 rounded-xl bg-muted object-cover" />
+                          <ProductImage src={l.image} className="h-16 w-16 rounded-xl bg-muted object-cover" />
                           <div className="min-w-0 flex-1">
                             <p className="line-clamp-2 text-sm font-semibold">{l.name}</p>
                             <p className="text-sm text-muted-foreground">{formatNaira(l.unitPrice)}</p>

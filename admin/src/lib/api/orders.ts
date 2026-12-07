@@ -1,65 +1,33 @@
-import { ORDER_STATUS_LABEL, canTransition, type Order, type OrderStatus } from '@sirlawglobal/contracts';
-import { ApiError, audit, db, nowIso, refreshRider, simulate } from './db';
+/**
+ * Orders against the real API (API_CONTRACT 4.2). The server enforces the state machine and writes the audit entry;
+ * staff cannot set payment or refund states by hand (those come from the payment path).
+ * Rider assignment (PUT /admin/orders/:id/rider) is real too: an order needs an assigned, on-duty rider who covers its zone before it can go out.
+ */
+import type { Order, OrderStatus, Paginated } from '@sirlawglobal/contracts';
+import { http } from './client';
+import { queryString } from './products';
 
-export function getOrder(id: string): Promise<Order> {
-  return simulate(() => {
-    const o = db.orders.find((x) => x.id === id);
-    if (!o) throw new ApiError('Order not found', 404);
-    return structuredClone(o);
-  });
+export interface OrderFilter {
+  status?: OrderStatus | 'ALL';
+  q?: string;
 }
 
-export function updateOrderStatus(id: string, status: OrderStatus, note?: string): Promise<Order> {
-  return simulate(() => {
-    const o = db.orders.find((x) => x.id === id);
-    if (!o) throw new ApiError('Order not found', 404);
-    if (!canTransition(o.status, status)) {
-      throw new ApiError(`Cannot move an order from ${ORDER_STATUS_LABEL[o.status]} to ${ORDER_STATUS_LABEL[status]}.`, 409);
-    }
-    if (status === 'OUT_FOR_DELIVERY' && !o.riderId) {
-      throw new ApiError('Assign a rider before sending this order out for delivery.', 409);
-    }
-    const from = o.status;
-    o.status = status;
-    if (status === 'PAID') o.paymentStatus = 'SUCCESS';
-    if (status === 'PAYMENT_FAILED') o.paymentStatus = 'FAILED';
-    if (status === 'REFUNDED') o.paymentStatus = 'REFUNDED';
-    o.statusHistory.push({ status, at: nowIso(), note });
-    if (status === 'DELIVERED' && o.riderId) {
-      const rider = db.riders.find((r) => r.id === o.riderId);
-      if (rider) rider.completedToday += 1;
-    }
-    // Recompute load/status for the assigned rider: delivered, cancelled or refunded orders free them.
-    refreshRider(o.riderId);
-    audit('order.status_changed', o.number, `${from} → ${status}${note ? ` (${note})` : ''}`);
-    return structuredClone(o);
-  });
+export function listOrders(filter: OrderFilter = {}, page = 1, pageSize = 10): Promise<Paginated<Order>> {
+  return http.get<Paginated<Order>>(`/admin/orders${queryString({ q: filter.q?.trim(), status: filter.status && filter.status !== 'ALL' ? filter.status : undefined, page, pageSize })}`);
 }
 
-export function cancelOrder(id: string, reason: string): Promise<Order> {
-  return updateOrderStatus(id, 'CANCELLED', reason);
-}
+export const getOrder = (id: string): Promise<Order> => http.get<Order>(`/admin/orders/${encodeURIComponent(id)}`);
 
-const CLOSED: OrderStatus[] = ['DELIVERED', 'CANCELLED', 'REFUNDED', 'REFUND_PENDING', 'PAYMENT_FAILED'];
+/** The fulfilment steps staff may set. The server refuses a step out of order with INVALID_TRANSITION. */
+export const STAFF_STEPS: OrderStatus[] = ['CONFIRMED', 'PROCESSING', 'PACKED', 'READY_FOR_DISPATCH', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 
-export function assignRider(orderId: string, riderId: string | null): Promise<Order> {
-  return simulate(() => {
-    const o = db.orders.find((x) => x.id === orderId);
-    if (!o) throw new ApiError('Order not found', 404);
-    if (CLOSED.includes(o.status)) throw new ApiError('This order is closed, so its rider cannot be changed.', 409);
-    const prevId = o.riderId;
-    if (riderId) {
-      const rider = db.riders.find((r) => r.id === riderId);
-      if (!rider) throw new ApiError('Rider not found', 404);
-      if (rider.status === 'OFF_DUTY') throw new ApiError(`${rider.name} is off duty.`, 409);
-      o.riderId = riderId;
-      audit('order.rider_assigned', o.number, rider.name);
-    } else {
-      delete o.riderId;
-      audit('order.rider_unassigned', o.number);
-    }
-    refreshRider(prevId);
-    refreshRider(riderId ?? undefined);
-    return structuredClone(o);
-  });
-}
+export const updateOrderStatus = (id: string, status: OrderStatus, note?: string): Promise<Order> =>
+  http.post<Order>(`/admin/orders/${encodeURIComponent(id)}/status`, { status, ...(note ? { note } : {}) });
+
+export const cancelOrder = (id: string, reason: string): Promise<Order> => http.post<Order>(`/admin/orders/${encodeURIComponent(id)}/cancel`, { reason });
+
+/**
+ * Assigns a rider to an order, or takes the rider off (`null`). Allowed from PACKED until delivered. The server refuses (409) a
+ * rider who is off duty or does not cover the order's zone, and an order already on the road cannot be left without a rider.
+ */
+export const assignRider = (orderId: string, riderId: string | null): Promise<Order> => http.put<Order>(`/admin/orders/${encodeURIComponent(orderId)}/rider`, { riderId });

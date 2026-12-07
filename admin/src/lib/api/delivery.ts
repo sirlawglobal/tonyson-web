@@ -1,69 +1,28 @@
-import type { DeliveryZone, Order } from '@sirlawglobal/contracts';
-import { ApiError, audit, byNewest, db, simulate, uid, type Rider } from './db';
+import type { DeliveryZone, Order, Rider, RiderInput } from '@sirlawglobal/contracts';
+import { http } from './client';
 
-export const listZones = () => simulate(() => structuredClone(db.deliveryZones));
-export const listRiders = () => simulate(() => structuredClone(db.riders));
+export type { Rider, RiderInput };
+
+/** Delivery zones, riders and the dispatch board all come from the real API (API_CONTRACT 4.7). */
+export const listZones = (): Promise<DeliveryZone[]> => http.get<DeliveryZone[]>('/admin/delivery/zones');
 
 export type ZoneInput = Omit<DeliveryZone, 'id'>;
 
-export function saveZone(input: ZoneInput, id?: string) {
-  return simulate(() => {
-    if (id) {
-      const z = db.deliveryZones.find((x) => x.id === id);
-      if (!z) throw new ApiError('Zone not found', 404);
-      Object.assign(z, input);
-      audit('delivery.zone_updated', z.name);
-      return structuredClone(z);
-    }
-    const z: DeliveryZone = { id: uid('z'), ...input };
-    db.deliveryZones.push(z);
-    audit('delivery.zone_created', z.name);
-    return structuredClone(z);
-  });
+export function saveZone(input: ZoneInput, id?: string): Promise<DeliveryZone> {
+  return id ? http.put<DeliveryZone>(`/admin/delivery/zones/${encodeURIComponent(id)}`, input) : http.post<DeliveryZone>('/admin/delivery/zones', input);
 }
 
-export function deleteZone(id: string) {
-  return simulate(() => {
-    const z = db.deliveryZones.find((x) => x.id === id);
-    if (!z) throw new ApiError('Zone not found', 404);
-    if (db.orders.some((o) => o.address.zoneId === id && ['PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'READY_FOR_DISPATCH', 'OUT_FOR_DELIVERY'].includes(o.status))) {
-      throw new ApiError('This zone has active orders. Deactivate it instead.', 409);
-    }
-    db.deliveryZones = db.deliveryZones.filter((x) => x.id !== id);
-    audit('delivery.zone_deleted', z.name);
-  });
+export const deleteZone = (id: string): Promise<void> => http.delete<void>(`/admin/delivery/zones/${encodeURIComponent(id)}`);
+
+/** `activeOrders` and `completedToday` are counted by the server from the orders. */
+export const listRiders = (): Promise<Rider[]> => http.get<Rider[]>('/admin/delivery/riders');
+
+export function saveRider(input: RiderInput, id?: string): Promise<Rider> {
+  return id ? http.put<Rider>(`/admin/delivery/riders/${encodeURIComponent(id)}`, input) : http.post<Rider>('/admin/delivery/riders', input);
 }
 
-export type RiderInput = Pick<Rider, 'name' | 'phone' | 'zoneIds' | 'status'>;
+/** Refused (409) while the rider still has an assigned order that is not delivered. */
+export const deleteRider = (id: string): Promise<void> => http.delete<void>(`/admin/delivery/riders/${encodeURIComponent(id)}`);
 
-export function saveRider(input: RiderInput, id?: string) {
-  return simulate(() => {
-    if (id) {
-      const r = db.riders.find((x) => x.id === id);
-      if (!r) throw new ApiError('Rider not found', 404);
-      Object.assign(r, input);
-      audit('delivery.rider_updated', r.name);
-      return structuredClone(r);
-    }
-    const r: Rider = { id: uid('rdr'), ...input, activeOrders: 0, completedToday: 0 };
-    db.riders.push(r);
-    audit('delivery.rider_created', r.name);
-    return structuredClone(r);
-  });
-}
-
-export function deleteRider(id: string) {
-  return simulate(() => {
-    const r = db.riders.find((x) => x.id === id);
-    if (!r) throw new ApiError('Rider not found', 404);
-    if (r.activeOrders > 0) throw new ApiError('This rider has active deliveries.', 409);
-    db.riders = db.riders.filter((x) => x.id !== id);
-    audit('delivery.rider_deleted', r.name);
-  });
-}
-
-export function listAssignments(): Promise<Order[]> {
-  return simulate(() =>
-    structuredClone(byNewest(db.orders).filter((o) => o.status === 'READY_FOR_DISPATCH' || o.status === 'OUT_FOR_DELIVERY')),
-  );
-}
+/** Orders that are ready for dispatch or out for delivery, oldest first. */
+export const listAssignments = (): Promise<Order[]> => http.get<Order[]>('/admin/delivery/assignments');

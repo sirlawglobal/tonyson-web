@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { Check } from 'lucide-react';
+import { FreeDeliveryOver } from '@/components/free-delivery-over';
 import { Logo } from '@/components/logo';
 
-const perks = ['Free delivery over ₦25,000', 'Earn points on every order', 'Track orders in real time'];
+const perks: React.ReactNode[] = [<>Free delivery <FreeDeliveryOver /></>, 'Earn points on every order', 'Track orders in real time'];
 
 export function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
@@ -14,8 +15,8 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
         <div className="relative">
           <h2 className="font-display text-4xl font-extrabold leading-tight">Fresh groceries, one tap away.</h2>
           <ul className="mt-6 space-y-3">
-            {perks.map((p) => (
-              <li key={p} className="flex items-center gap-3"><span className="grid h-6 w-6 place-items-center rounded-full bg-white/20"><Check className="h-4 w-4" aria-hidden /></span>{p}</li>
+            {perks.map((p, i) => (
+              <li key={i} className="flex items-center gap-3"><span className="grid h-6 w-6 place-items-center rounded-full bg-white/20"><Check className="h-4 w-4" aria-hidden /></span>{p}</li>
             ))}
           </ul>
         </div>

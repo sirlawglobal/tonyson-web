@@ -5,15 +5,17 @@ import { Bell, ChevronRight, Gift, MapPin, Package } from 'lucide-react';
 import { formatNaira } from '@sirlawglobal/contracts';
 import { Card, fmtDate, OrderStatusBadge, PageTitle } from '@/components/account/common';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ProductImage } from '@/components/product-image';
 import { useMyOrders, useNotifications, useRewards } from '@/lib/account-queries';
 import { useAuth } from '@/lib/auth';
 
-function PointsRing({ value, max }: { value: number; max: number }) {
+/** Shows the balance in the middle; the ring fills with points ever earned toward the next tier. */
+function PointsRing({ value, progress, max }: { value: number; progress: number; max: number }) {
   const r = 52;
   const c = 2 * Math.PI * r;
-  const pct = Math.min(1, value / max);
+  const pct = max > 0 ? Math.min(1, progress / max) : 1;
   return (
-    <div className="relative grid h-36 w-36 place-items-center" role="img" aria-label={`${value} of ${max} points to next tier`}>
+    <div className="relative grid h-36 w-36 place-items-center" role="img" aria-label={`${value} points. ${progress} of ${max} earned toward the next tier`}>
       <svg viewBox="0 0 120 120" className="absolute inset-0 -rotate-90">
         <circle cx="60" cy="60" r={r} fill="none" stroke="var(--muted)" strokeWidth="10" />
         <circle cx="60" cy="60" r={r} fill="none" stroke="var(--brand)" strokeWidth="10" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} style={{ transition: 'stroke-dashoffset 0.8s ease' }} />
@@ -40,13 +42,13 @@ export default function OverviewPage() {
       <PageTitle title={`Hello, ${user?.name.split(' ')[0]} 👋`} subtitle="Here’s what’s happening with your account." />
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="flex items-center gap-5">
-          {acct ? <PointsRing value={acct.balance} max={acct.nextTierAt} /> : <Skeleton className="h-36 w-36 rounded-full" />}
+          {acct ? <PointsRing value={acct.balance} progress={acct.lifetimeEarned} max={acct.nextTierAt} /> : <Skeleton className="h-36 w-36 rounded-full" />}
           <div>
             <p className="text-sm font-semibold text-muted-foreground">Rewards balance</p>
             {acct ? (
               <>
                 <p className="font-display text-xl font-extrabold">{acct.tier} member</p>
-                <p className="mt-1 text-sm text-muted-foreground">{acct.balance >= acct.nextTierAt ? 'Top tier reached' : `${(acct.nextTierAt - acct.balance).toLocaleString('en-NG')} points to the next tier`}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{acct.lifetimeEarned >= acct.nextTierAt ? 'Top tier reached' : `${(acct.nextTierAt - acct.lifetimeEarned).toLocaleString('en-NG')} more points earned to reach the next tier`}</p>
                 <Link href="/account/rewards" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-brand hover:underline">View rewards <ChevronRight className="h-4 w-4" aria-hidden /></Link>
               </>
             ) : <Skeleton className="mt-2 h-10 w-40" />}
@@ -62,8 +64,7 @@ export default function OverviewPage() {
               <div className="flex items-center justify-between gap-2"><span className="font-display font-bold">{latest.number}</span><OrderStatusBadge status={latest.status} /></div>
               <p className="mt-1 text-sm text-muted-foreground">{fmtDate(latest.createdAt)} · {latest.items.length} {latest.items.length === 1 ? 'item' : 'items'}</p>
               <div className="mt-3 flex items-center justify-between"><div className="flex -space-x-2">{latest.items.slice(0, 4).map((i, k) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={k} src={i.image} alt="" className="h-10 w-10 rounded-full border-2 border-surface bg-muted object-cover" />
+                <ProductImage key={k} src={i.image} className="h-10 w-10 rounded-full border-2 border-surface bg-muted object-cover" />
               ))}</div><span className="font-display font-extrabold">{formatNaira(latest.total)}</span></div>
             </Link>
           )}

@@ -5,19 +5,15 @@ import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Banner } from '@sirlawglobal/contracts';
-import { MOCK_NOW } from '@/mocks';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
 function useCountdown(endsAt?: string) {
-  // Start from a fixed reference for SSR parity, then tick on the client.
-  const [now, setNow] = React.useState(MOCK_NOW.getTime());
+  const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     if (!endsAt) return;
-    const start = Date.now();
-    const base = MOCK_NOW.getTime();
-    const id = setInterval(() => setNow(base + (Date.now() - start)), 1000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [endsAt]);
   if (!endsAt) return null;

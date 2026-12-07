@@ -1,222 +1,144 @@
 /**
- * Account-side API seam (addresses, orders, rewards, notifications). STILL MOCK DATA plus localStorage.
- * Auth and profile moved to ./auth (real API). Each remaining function is swapped to HTTP, and its mock body
- * deleted, in the backend phase that owns it (docs/BACKEND_SEAM_CHECKLIST.md).
+ * Account-side API seam. Addresses, orders, payments, rewards and notifications all come from the real API (API_CONTRACT 3.4, 3.5)
+ * (docs/BACKEND_SEAM_CHECKLIST.md). Auth and profile live in ./auth.
  */
-import { canTransition } from '@sirlawglobal/contracts';
-import { getCachedUser } from './auth';
 import type {
   Address,
   AddressInput,
-  CartSummary,
-  LoginInput,
+  CreateOrderRequest,
+  CreateOrderResponse,
   Notification,
   NotificationPreferences,
   Order,
-  ProfileInput,
-  Referral,
-  RegisterInput,
-  RewardAccount,
-  RewardTransaction,
-  User,
+  Paginated,
+  RewardsOverview,
+  VerifyPaymentResponse,
 } from '@sirlawglobal/contracts';
-import {
-  addresses as seedAddresses,
-  currentCustomer,
-  MOCK_NOW,
-  notifications as seedNotifications,
-  orders as seedOrders,
-  referrals as seedReferrals,
-  rewardAccount as seedRewardAccount,
-  rewardTransactions as seedRewardTransactions,
-} from '@/mocks';
+import { ApiError, http } from './client';
 
-const wait = (min = 200, max = 450) => new Promise<void>((r) => setTimeout(r, min + Math.random() * (max - min)));
+/* ------------------------------- Addresses ------------------------------- */
 
-function load<T>(key: string, fallback: T): T {
+export const listAddresses = (): Promise<Address[]> => http.get<Address[]>('/addresses');
+
+/** Creates an address, or updates it when `id` is given. Empty optional fields are omitted (the server then clears them). */
+export function saveAddress(input: AddressInput & { id?: string }): Promise<Address> {
+  const { id, ...rest } = input;
+  const body = { ...rest, line2: rest.line2?.trim() || undefined, zoneId: rest.zoneId || undefined };
+  return id ? http.put<Address>(`/addresses/${encodeURIComponent(id)}`, body) : http.post<Address>('/addresses', body);
+}
+
+export const deleteAddress = (id: string): Promise<void> => http.delete<void>(`/addresses/${encodeURIComponent(id)}`);
+
+export const setDefaultAddress = (id: string): Promise<void> => http.post<void>(`/addresses/${encodeURIComponent(id)}/default`);
+
+/* --------------------------------- Orders -------------------------------- */
+
+/** The customer's orders, newest first (up to the latest 100; the account pages do not page yet). */
+export async function listMyOrders(): Promise<Order[]> {
+  const page = await http.get<Paginated<Order>>('/orders/mine?pageSize=100');
+  return page.items;
+}
+
+/** By id or by TNY- number. Null when there is no such order of the customer's (the page shows its not-found state). */
+export async function getMyOrder(idOrNumber: string): Promise<Order | null> {
   try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
+    return await http.get<Order>(`/orders/mine/${encodeURIComponent(idOrNumber)}`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
   }
 }
-function save(key: string, value: unknown) {
+
+/** What the checkout sends: the request from the contract, plus the total the shopper saw so a price change is caught. */
+export type PlaceOrderInput = CreateOrderRequest & { expectedTotal?: number };
+
+const KEY_STORE = 'tny:order-key';
+
+function newKey(): string {
+  const c = globalThis.crypto as Partial<Crypto> & Pick<Crypto, 'getRandomValues'>;
+  if (typeof c.randomUUID === 'function') return c.randomUUID();
+  // Older browsers, or a page that is not on https: 128 random bits as hex (16-128 URL-safe characters are accepted).
+  return Array.from(c.getRandomValues(new Uint8Array(16)), (b: number) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * One Idempotency-Key per distinct order attempt. If the connection drops after the server created the order and the
+ * shopper clicks again, the SAME key is sent, so the server returns that order instead of creating a second one.
+ */
+function keyFor(payload: unknown): string {
+  const hash = JSON.stringify(payload);
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    const saved = JSON.parse(sessionStorage.getItem(KEY_STORE) ?? 'null') as { hash: string; key: string } | null;
+    if (saved?.hash === hash) return saved.key;
+    const key = newKey();
+    sessionStorage.setItem(KEY_STORE, JSON.stringify({ hash, key }));
+    return key;
+  } catch {
+    return newKey();
+  }
+}
+function forgetKey() {
+  try {
+    sessionStorage.removeItem(KEY_STORE);
   } catch {
     /* storage unavailable */
   }
 }
 
-/** Error type for the remaining mock functions below (addresses, orders, ...); real calls use ApiError from ./client. */
-class MockApiError extends Error {
-  constructor(
-    message: string,
-    public code: string,
-    public field?: string,
-  ) {
-    super(message);
+/**
+ * Places the order. The server re-prices, holds the stock and returns where to pay. Errors worth handling by code:
+ * OUT_OF_STOCK (details name each short line), PRICE_CHANGED, PROMO_INVALID.
+ */
+export async function createOrder(input: PlaceOrderInput): Promise<CreateOrderResponse> {
+  const key = keyFor(input);
+  try {
+    const res = await http.post<CreateOrderResponse>('/orders', input, { headers: { 'Idempotency-Key': key } });
+    forgetKey();
+    return res;
+  } catch (e) {
+    // A definite refusal means the next click is a new attempt. A dropped connection, a server error, or "still being
+    // processed" keeps the key, so a retry cannot create a second order.
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.code !== 'CONFLICT') forgetKey();
+    throw e;
   }
 }
 
-/* ------------------------------- Addresses ------------------------------- */
-const ADDR = 'tny:addresses';
-const readAddresses = () => load<Address[]>(ADDR, seedAddresses);
+/** Cancels the customer's own order (allowed until staff start processing). The server releases the held stock. */
+export const cancelOrder = (id: string): Promise<Order> => http.post<Order>(`/orders/mine/${encodeURIComponent(id)}/cancel`, {});
 
-export async function listAddresses(): Promise<Address[]> {
-  await wait(120, 260);
-  return readAddresses();
-}
+/* -------------------------------- Payments ------------------------------- */
 
-export async function saveAddress(input: AddressInput & { id?: string }): Promise<Address> {
-  await wait();
-  let list = readAddresses();
-  const id = input.id ?? `adr_${Date.now().toString(36)}`;
-  const address: Address = { ...input, id, isDefault: input.isDefault || list.length === 0 };
-  list = input.id ? list.map((a) => (a.id === id ? address : a)) : [...list, address];
-  if (address.isDefault) list = list.map((a) => ({ ...a, isDefault: a.id === id }));
-  save(ADDR, list);
-  return address;
-}
+/** Where this payment stands: what the checkout return page polls. */
+export const verifyPayment = (reference: string): Promise<VerifyPaymentResponse> =>
+  http.post<VerifyPaymentResponse>(`/payments/verify?reference=${encodeURIComponent(reference)}`);
 
-export async function deleteAddress(id: string): Promise<void> {
-  await wait(120, 260);
-  let list = readAddresses().filter((a) => a.id !== id);
-  if (list.length && !list.some((a) => a.isDefault)) list = list.map((a, i) => ({ ...a, isDefault: i === 0 }));
-  save(ADDR, list);
-}
+/**
+ * Pay for an order again: after a failed payment (the held stock was given back, so it is checked again; errors worth handling
+ * are OUT_OF_STOCK and PROMO_INVALID), or to reopen the payment page of an order still waiting. Returns where to pay.
+ */
+export const retryPayment = (orderId: string): Promise<CreateOrderResponse['payment']> =>
+  http.post<CreateOrderResponse['payment']>(`/payments/${encodeURIComponent(orderId)}/retry`, undefined, { headers: { 'Idempotency-Key': newKey() } });
 
-export async function setDefaultAddress(id: string): Promise<void> {
-  await wait(120, 260);
-  save(ADDR, readAddresses().map((a) => ({ ...a, isDefault: a.id === id })));
-}
-
-/* --------------------------------- Orders -------------------------------- */
-const ORDERS = 'tny:orders';
-/** Changes to seeded orders (e.g. cancellations) are stored as full-order overrides keyed by id. */
-const ORDER_OVERRIDES = 'tny:order-overrides';
-const myOrders = (): Order[] => {
-  const overrides = load<Record<string, Order>>(ORDER_OVERRIDES, {});
-  return [...load<Order[]>(ORDERS, []), ...seedOrders.filter((o) => o.customerId === currentCustomer.id)]
-    .map((o) => overrides[o.id] ?? o)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-};
-
-export async function listMyOrders(): Promise<Order[]> {
-  await wait();
-  return myOrders();
-}
-
-export async function getMyOrder(id: string): Promise<Order | null> {
-  await wait(150, 300);
-  return myOrders().find((o) => o.id === id || o.number === id) ?? null;
-}
-
-/** Demo: persists the order locally. Real backend creates it plus an outbox event in one transaction. */
-export async function createOrder(args: { summary: CartSummary; address: Address; slot: string }): Promise<Order> {
-  await wait(500, 900);
-  const user = getCachedUser();
-  const now = new Date().toISOString();
-  const n = load<Order[]>(ORDERS, []).length;
-  const order: Order = {
-    id: `ord_new_${Date.now().toString(36)}`,
-    number: `TNY-${10300 + n}`,
-    customerId: user?.id ?? currentCustomer.id,
-    customerName: user?.name ?? currentCustomer.name,
-    status: 'PAID',
-    paymentStatus: 'SUCCESS',
-    paymentReference: `PSK_DEMO_${Date.now().toString(36).toUpperCase()}`,
-    items: args.summary.lines.map((l) => ({
-      productId: l.productId,
-      variantId: l.variantId,
-      variantLabel: l.variantId ? l.name.split(' · ')[1] : undefined,
-      name: l.name,
-      sku: l.productId,
-      image: l.image,
-      unitPrice: l.unitPrice,
-      quantity: l.quantity,
-      lineTotal: l.lineTotal,
-    })),
-    subtotal: args.summary.subtotal,
-    discount: args.summary.discount,
-    deliveryFee: args.summary.deliveryFee,
-    total: args.summary.total,
-    address: args.address,
-    deliverySlot: args.slot,
-    promoCode: args.summary.promoCode,
-    statusHistory: [
-      { status: 'PENDING_PAYMENT', at: now, note: 'Order created' },
-      { status: 'PAID', at: now, note: `Payment verified · ${args.slot}` },
-    ],
-    createdAt: now,
-  };
-  save(ORDERS, [order, ...load<Order[]>(ORDERS, [])]);
-  // 1 point per ₦100 (amounts are in kobo, so 10_000 kobo per point).
-  const points = Math.floor(order.total / 10_000);
-  if (points > 0) addRewardEntry({ type: 'EARN_ORDER', points, description: `Order ${order.number}` });
-  return order;
-}
-
-/** Demo: cancels an order if the status machine allows it. Real backend does this transactionally and starts the refund. */
-export async function cancelOrder(id: string): Promise<Order> {
-  await wait(300, 600);
-  const order = myOrders().find((o) => o.id === id);
-  if (!order) throw new MockApiError('Order not found.', 'NOT_FOUND');
-  if (!canTransition(order.status, 'CANCELLED')) throw new MockApiError('This order can no longer be cancelled.', 'INVALID_TRANSITION');
-  const now = new Date().toISOString();
-  const updated: Order = {
-    ...order,
-    status: 'CANCELLED',
-    statusHistory: [...order.statusHistory, { status: 'CANCELLED', at: now, note: 'Cancelled by you' }],
-  };
-  const stored = load<Order[]>(ORDERS, []);
-  if (stored.some((o) => o.id === id)) save(ORDERS, stored.map((o) => (o.id === id ? updated : o)));
-  else save(ORDER_OVERRIDES, { ...load<Record<string, Order>>(ORDER_OVERRIDES, {}), [id]: updated });
-  // Reverse any points earned on this order.
-  const earned = readRewardEntries().find((e) => e.type === 'EARN_ORDER' && e.description === `Order ${order.number}`);
-  if (earned) addRewardEntry({ type: 'ADJUSTMENT', points: -earned.points, description: `Reversed: ${order.number} cancelled` });
-  return updated;
-}
+/** Test mode only (the server answers 404 otherwise): pretend the payment succeeded or failed. */
+export const simulatePayment = (reference: string, outcome: 'SUCCESS' | 'FAILED'): Promise<VerifyPaymentResponse> =>
+  http.post<VerifyPaymentResponse>('/payments/simulate', { reference, outcome });
 
 /* --------------------------------- Rewards ------------------------------- */
-const REWARD_ENTRIES = 'tny:reward-entries';
-const readRewardEntries = () => load<RewardTransaction[]>(REWARD_ENTRIES, []);
-function addRewardEntry(e: Omit<RewardTransaction, 'id' | 'createdAt'>) {
-  save(REWARD_ENTRIES, [{ ...e, id: `rt_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, createdAt: new Date().toISOString() }, ...readRewardEntries()]);
-}
-
-export async function getRewards(): Promise<{ account: RewardAccount; transactions: RewardTransaction[]; referrals: Referral[] }> {
-  await wait();
-  const extra = readRewardEntries();
-  const balance = seedRewardAccount.balance + extra.reduce((s, e) => s + e.points, 0);
-  const lifetimeEarned = seedRewardAccount.lifetimeEarned + extra.filter((e) => e.points > 0).reduce((s, e) => s + e.points, 0);
-  const account: RewardAccount = { ...seedRewardAccount, balance: Math.max(0, balance), lifetimeEarned, tier: balance >= seedRewardAccount.nextTierAt ? 'GOLD' : seedRewardAccount.tier };
-  return { account, transactions: [...extra, ...seedRewardTransactions], referrals: seedReferrals };
-}
+/**
+ * The signed-in customer's points: balance, tier (from points ever earned, so spending never lowers it), the latest 50 history
+ * entries and the friends they referred. Points are credited when an order is delivered and taken back if it is refunded.
+ */
+export const getRewards = (): Promise<RewardsOverview> => http.get<RewardsOverview>('/rewards/me');
 
 /* ----------------------------- Notifications ----------------------------- */
-const NOTIF = 'tny:notifications';
-const PREFS = 'tny:notif-prefs';
-const DEFAULT_PREFS: NotificationPreferences = { inApp: true, push: true, email: true, sms: false, orderUpdates: true, promotions: true, rewards: true };
 
-export async function listNotifications(): Promise<Notification[]> {
-  await wait(120, 260);
-  return load<Notification[]>(NOTIF, seedNotifications);
-}
+/** The customer's inbox, newest first (the latest 50). Messages are created when orders move and points are credited, and by staff broadcasts. */
+export const listNotifications = (): Promise<Notification[]> => http.get<Notification[]>('/notifications');
 
-export async function markNotifications(ids: string[] | 'all', read = true): Promise<void> {
-  await wait(80, 160);
-  save(NOTIF, load<Notification[]>(NOTIF, seedNotifications).map((n) => (ids === 'all' || ids.includes(n.id) ? { ...n, read } : n)));
-}
+/** Marks some or all of the customer's own notifications read (or unread). */
+export const markNotifications = (ids: string[] | 'all', read = true): Promise<void> => http.post<void>('/notifications/read', { ids, read });
 
-export async function getPreferences(): Promise<NotificationPreferences> {
-  await wait(100, 200);
-  return load<NotificationPreferences>(PREFS, DEFAULT_PREFS);
-}
+/** In-app and email are delivered; push and SMS have no provider yet, so those switches do not change anything today. */
+export const getPreferences = (): Promise<NotificationPreferences> => http.get<NotificationPreferences>('/notifications/preferences');
 
-export async function savePreferences(p: NotificationPreferences): Promise<NotificationPreferences> {
-  await wait(150, 300);
-  save(PREFS, p);
-  return p;
-}
+export const savePreferences = (p: NotificationPreferences): Promise<NotificationPreferences> => http.put<NotificationPreferences>('/notifications/preferences', p);

@@ -66,7 +66,7 @@ function RulesTab() {
   useEffect(resetToData, [resetToData]);
 
   const save = useMutation({
-    mutationFn: saveLoyaltyRules,
+    mutationFn: (v: LoyaltyRulesValues) => saveLoyaltyRules(v, data?.updatedAt),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['loyalty-rules'] });
       toast.success('Rewards rules saved');
