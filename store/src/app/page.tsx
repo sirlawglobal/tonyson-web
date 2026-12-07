@@ -62,20 +62,22 @@ export default function HomePage() {
         <ProductGrid products={best.data?.items} loading={best.isLoading} error={best.isError} onRetry={() => best.refetch()} skeletons={5} />
       </Section>
 
-      <Section title="Promotions & campaigns">
-        <ul className="grid gap-4 md:grid-cols-3">
-          {(banners.data ?? []).map((b) => (
-            <li key={b.id}>
-              <Link href={b.href} className="group relative flex h-44 flex-col justify-end overflow-hidden rounded-3xl p-5 text-white transition-transform hover:-translate-y-1" style={{ background: b.gradient }}>
-                <span aria-hidden className="absolute -right-3 -top-4 text-8xl opacity-90 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6">{b.emoji}</span>
-                <span className="text-xs font-bold uppercase tracking-wider opacity-90">{b.eyebrow}</span>
-                <span className="mt-1 max-w-[16rem] font-display text-xl font-extrabold leading-tight">{b.title}</span>
-              </Link>
-            </li>
-          ))}
-          {banners.isLoading && Array.from({ length: 3 }, (_, i) => <li key={i}><Skeleton className="h-44 rounded-3xl" /></li>)}
-        </ul>
-      </Section>
+      {(banners.isLoading || (banners.data?.length ?? 0) > 0) && (
+        <Section title="Promotions & campaigns">
+          <ul className="grid gap-4 md:grid-cols-3">
+            {(banners.data ?? []).map((b) => (
+              <li key={b.id}>
+                <Link href={b.href} className="group relative flex h-44 flex-col justify-end overflow-hidden rounded-3xl p-5 text-white transition-transform hover:-translate-y-1" style={{ background: b.gradient }}>
+                  <span aria-hidden className="absolute -right-3 -top-4 text-8xl opacity-90 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6">{b.emoji}</span>
+                  <span className="text-xs font-bold uppercase tracking-wider opacity-90">{b.eyebrow}</span>
+                  <span className="mt-1 max-w-[16rem] font-display text-xl font-extrabold leading-tight">{b.title}</span>
+                </Link>
+              </li>
+            ))}
+            {banners.isLoading && Array.from({ length: 3 }, (_, i) => <li key={i}><Skeleton className="h-44 rounded-3xl" /></li>)}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Recommended for you" href="/products?sort=newest">
         <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"><Sparkles className="h-4 w-4 text-gold" aria-hidden /> Based on popular picks near you</div>

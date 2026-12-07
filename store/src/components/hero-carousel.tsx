@@ -53,7 +53,9 @@ export function HeroCarousel({ banners }: { banners?: Banner[] }) {
   }, [n, paused, reduced]);
 
   if (!banners) return <Skeleton className="h-[340px] w-full rounded-[2rem] md:h-[420px]" />;
-  const b = banners[i] as Banner;
+  // No banners at all (none created yet, or all of them ended): show nothing rather than crash. The index is kept in range if the list shrinks.
+  if (n === 0) return null;
+  const b = banners[i % n] as Banner;
 
   return (
     <section aria-roledescription="carousel" aria-label="Promotions" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} className="relative overflow-hidden rounded-[2rem] text-white shadow-pop">
