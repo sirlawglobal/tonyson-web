@@ -74,7 +74,7 @@ export default function NotificationsPage() {
 
         <Card>
           <h2 className="font-display text-lg font-bold">Preferences</h2>
-          {!prefs.data ? <Skeleton className="mt-3 h-64" /> : (
+          {prefs.isError ? <ErrorState message="We could not load your preferences." onRetry={() => prefs.refetch()} /> : !prefs.data ? <Skeleton className="mt-3 h-64" /> : (
             <>
               <div className="divide-y divide-border">{CHANNELS.map((c) => <Switch key={c.key} label={c.label} hint={c.hint} checked={prefs.data![c.key]} onChange={(v) => update({ [c.key]: v })} />)}</div>
               <p className="mt-4 border-t border-border pt-4 text-xs font-bold uppercase tracking-wider text-muted-foreground">Topics</p>

@@ -7,6 +7,7 @@ import { Archive, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { availableStock, formatNaira, ProductStatus, type Product } from '@sirlawglobal/contracts';
 import { PageHeader } from '@/components/page-header';
+import { ProductThumb } from '@/components/product-thumb';
 import { RequirePermission } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -59,7 +60,7 @@ function Products() {
       cell: (p) => (
         <div className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={p.images[0]} alt="" className="size-10 shrink-0 rounded-md border border-border bg-muted object-cover" />
+          <ProductThumb src={p.images[0]} className="size-10" />
           <div className="min-w-0">
             <Link href={`/products/${p.id}`} className="block truncate font-medium hover:underline">{p.name}</Link>
             <span className="text-xs text-muted-foreground">{p.sku}{p.variants.length > 0 && ` · ${p.variants.length} variants`}</span>

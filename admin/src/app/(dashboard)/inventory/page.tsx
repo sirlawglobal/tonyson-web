@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { availableStock, type Product } from '@sirlawglobal/contracts';
 import { PageHeader } from '@/components/page-header';
+import { ProductThumb } from '@/components/product-thumb';
 import { RequirePermission } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -121,7 +122,7 @@ function Inventory() {
       cell: (p) => (
         <div className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={p.images[0]} alt="" className="size-9 shrink-0 rounded-md border border-border bg-muted object-cover" />
+          <ProductThumb src={p.images[0]} className="size-9" />
           <div className="min-w-0"><p className="truncate font-medium">{p.name}</p><p className="text-xs text-muted-foreground">{p.sku}</p></div>
         </div>
       ),

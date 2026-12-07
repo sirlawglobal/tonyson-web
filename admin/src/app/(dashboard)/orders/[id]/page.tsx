@@ -11,6 +11,7 @@ import { listRiders } from '@/lib/api/delivery';
 import { useRole } from '@/lib/role-context';
 import { RequirePermission } from '@/components/shell';
 import { PageHeader } from '@/components/page-header';
+import { ProductThumb } from '@/components/product-thumb';
 import { PaymentBadge, StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -101,12 +102,7 @@ function OrderDetail({ id }: { id: string }) {
               <ul className="divide-y divide-border">
                 {o.items.map((i) => (
                   <li key={`${i.productId}:${i.variantId ?? ''}`} className="flex items-center gap-3 px-4 py-2.5">
-                    {i.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={i.image} alt="" className="size-10 shrink-0 rounded-md bg-muted object-cover" />
-                    ) : (
-                      <div aria-hidden className="size-10 shrink-0 rounded-md bg-muted" />
-                    )}
+                    <ProductThumb src={i.image || undefined} className="size-10" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{i.name}{i.variantLabel ? ` · ${i.variantLabel}` : ''}</p>
                       <p className="text-xs text-muted-foreground">{i.sku} · {formatNaira(i.unitPrice)} × {i.quantity}</p>

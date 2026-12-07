@@ -42,7 +42,7 @@ export default function OverviewPage() {
       <PageTitle title={`Hello, ${user?.name.split(' ')[0]} 👋`} subtitle="Here’s what’s happening with your account." />
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="flex items-center gap-5">
-          {acct ? <PointsRing value={acct.balance} progress={acct.lifetimeEarned} max={acct.nextTierAt} /> : <Skeleton className="h-36 w-36 rounded-full" />}
+          {acct ? <PointsRing value={acct.balance} progress={acct.lifetimeEarned} max={acct.nextTierAt} /> : rewards.isError ? <div className="grid h-36 w-36 place-items-center rounded-full border-2 border-dashed border-border text-center text-xs text-muted-foreground">Rewards unavailable</div> : <Skeleton className="h-36 w-36 rounded-full" />}
           <div>
             <p className="text-sm font-semibold text-muted-foreground">Rewards balance</p>
             {acct ? (
@@ -51,6 +51,8 @@ export default function OverviewPage() {
                 <p className="mt-1 text-sm text-muted-foreground">{acct.lifetimeEarned >= acct.nextTierAt ? 'Top tier reached' : `${(acct.nextTierAt - acct.lifetimeEarned).toLocaleString('en-NG')} more points earned to reach the next tier`}</p>
                 <Link href="/account/rewards" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-brand hover:underline">View rewards <ChevronRight className="h-4 w-4" aria-hidden /></Link>
               </>
+            ) : rewards.isError ? (
+              <p className="mt-1 text-sm text-muted-foreground">We could not load your points right now. <button type="button" onClick={() => rewards.refetch()} className="font-semibold text-brand underline">Try again</button></p>
             ) : <Skeleton className="mt-2 h-10 w-40" />}
           </div>
         </Card>
@@ -72,7 +74,7 @@ export default function OverviewPage() {
 
         <Card className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-soft text-brand-deep"><Bell className="h-5 w-5" aria-hidden /></span>
-            <div><p className="font-display font-bold">{notifications.isLoading ? '…' : unread} unread {unread === 1 ? 'notification' : 'notifications'}</p><p className="text-sm text-muted-foreground">Order updates and offers</p></div></div>
+            <div><p className="font-display font-bold">{notifications.isLoading ? '…' : notifications.isError ? '–' : unread} unread {unread === 1 ? 'notification' : 'notifications'}</p><p className="text-sm text-muted-foreground">Order updates and offers</p></div></div>
           <Link href="/account/notifications" className="text-sm font-semibold text-brand hover:underline">Open</Link>
         </Card>
 
