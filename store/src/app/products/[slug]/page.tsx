@@ -16,6 +16,7 @@ import { QuantityStepper } from '@/components/quantity-stepper';
 import { RecentlyViewed } from '@/components/recently-viewed';
 import { Section } from '@/components/section';
 import { ProductGrid } from '@/components/product-grid';
+import { ProductReviews } from '@/components/product-reviews';
 import { useCart } from '@/lib/cart';
 import { useCategories, useProduct, useRelated } from '@/lib/queries';
 import { recordView } from '@/lib/recently-viewed';
@@ -32,6 +33,13 @@ export default function ProductPage() {
   const [qty, setQty] = React.useState(1);
   const [variantId, setVariantId] = React.useState<string | undefined>();
   const [tab, setTab] = React.useState<(typeof TABS)[number]>('Description');
+
+  // A link ending in #reviews (from an order, or after signing in to review) opens the Reviews tab.
+  React.useEffect(() => {
+    if (!product || window.location.hash !== '#reviews') return;
+    setTab('Reviews');
+    window.setTimeout(() => document.getElementById('tabs')?.scrollIntoView({ behavior: 'smooth' }), 100);
+  }, [product]);
 
   // Pre-select the "Regular" (or first) variant and log the view.
   React.useEffect(() => {
@@ -86,7 +94,7 @@ export default function ProductPage() {
                 <span className="font-bold">{product.rating}</span>
               </>
             )}
-            <button type="button" onClick={() => { setTab('Reviews'); document.getElementById('tabs')?.scrollIntoView({ behavior: 'smooth' }); }} className="text-muted-foreground underline-offset-2 hover:underline">{product.reviewCount > 0 ? `(${product.reviewCount} reviews)` : 'No reviews yet'}</button>
+            <button type="button" onClick={() => { setTab('Reviews'); document.getElementById('tabs')?.scrollIntoView({ behavior: 'smooth' }); }} className="text-muted-foreground underline-offset-2 hover:underline">{product.reviewCount > 0 ? `(${product.reviewCount} ${product.reviewCount === 1 ? 'review' : 'reviews'})` : 'No reviews yet'}</button>
             <span className="text-muted-foreground">· {product.unit}</span>
           </div>
           <PriceTag size="lg" className="mt-5" price={price} previousPrice={previous} />
@@ -146,12 +154,7 @@ export default function ProductPage() {
               <dt className="text-muted-foreground">Storage</dt><dd className="font-semibold">Keep cool and dry; refrigerate after opening where applicable.</dd>
             </dl>
           )}
-          {tab === 'Reviews' && (
-            <div className="flex items-center gap-6">
-              {product.reviewCount > 0 && <div className="text-center"><p className="font-display text-5xl font-extrabold">{product.rating}</p><div className="mt-1 flex justify-center">{Array.from({ length: 5 }, (_, i) => <Star key={i} className={cn('h-4 w-4', i < Math.round(product.rating) ? 'fill-gold text-gold' : 'text-border')} aria-hidden />)}</div><p className="mt-1 text-xs text-muted-foreground">{product.reviewCount} reviews</p></div>}
-              <p className="text-sm text-muted-foreground">Customer reviews will be listed here once the reviews module is connected.</p>
-            </div>
-          )}
+          {tab === 'Reviews' && <ProductReviews productId={product.id} />}
         </div>
       </section>
 

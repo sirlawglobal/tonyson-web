@@ -37,3 +37,7 @@ Two things to know before running any of these against a stack you start by hand
 ## Notifications, dashboard and analytics (`npm run test:notifications`)
 
 `notifications-analytics.mjs` (8 checks): an order that moves along tells the customer in the notification centre, marking read sticks after a reload, preferences are saved on the server (and push and SMS say they do nothing), an admin broadcast reaches real customers (SMS and push are not offered, the audience count is real), a scheduled message waits, and the dashboard and analytics show the real figures. Run the API with `EMAIL_PROVIDER=console`.
+
+## Reviews (`reviews.mjs`)
+
+`npm run test:reviews` with the same environment as the delivery test (API, store, admin, a seeded catalogue and Super Admin). It delivers orders through the API, then checks in Chrome that: a signed-out visitor and a customer who has not received the product cannot review; a delivered order links to the review form; a rating is required; a posted review shows at once with a masked author; editing works; staff can find, hide, show and delete it; the product rating follows each change; and the audit log records the moderation. 11 checks.

@@ -8,7 +8,8 @@
     "test:catalogue": "node catalogue.mjs",
     "test:orders": "node orders.mjs",
     "test:delivery": "node delivery-rewards.mjs",
-    "test:notifications": "node notifications-analytics.mjs"
+    "test:notifications": "node notifications-analytics.mjs",
+    "test:reviews": "node reviews.mjs"
   },
   "dependencies": {
     "playwright-core": "^1.49.0"

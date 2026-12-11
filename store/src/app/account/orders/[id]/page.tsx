@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Check, MapPin, RotateCcw, Truck, X } from 'lucide-react';
+import { ArrowLeft, Check, MapPin, RotateCcw, Star, Truck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatNaira, ORDER_STATUS_LABEL, type Order, type OrderStatus } from '@sirlawglobal/contracts';
 import { ProductImage } from '@/components/product-image';
@@ -16,6 +16,7 @@ import { retryPayment } from '@/lib/api/account';
 import { ApiError } from '@/lib/api/client';
 import { goToPayment } from '@/lib/payment-redirect';
 import { useCart } from '@/lib/cart';
+import { useProductsByIds } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 /** A customer can cancel until staff start processing the order. */
@@ -79,6 +80,10 @@ export default function OrderDetailPage() {
   const router = useRouter();
   const [paying, setPaying] = React.useState(false);
   const [confirm, setConfirm] = React.useState(false);
+  // Once an order is delivered each item links to its Reviews tab; the product page needs the slug, which order lines do not carry.
+  const delivered = order?.status === 'DELIVERED';
+  const slugs = useProductsByIds(delivered && order ? order.items.map((i) => i.productId) : []);
+  const slugOf = (productId: string) => slugs.data?.find((p) => p.id === productId)?.slug;
 
   if (isError) return <ErrorState onRetry={() => refetch()} />;
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-80 rounded-3xl" /></div>;
@@ -121,7 +126,12 @@ export default function OrderDetailPage() {
                 <li key={k} className="flex items-center gap-3 py-3">
                   <ProductImage src={i.image} className="h-14 w-14 rounded-xl bg-muted object-cover" />
                   <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{i.name}</p><p className="text-xs text-muted-foreground">{i.quantity} × {formatNaira(i.unitPrice)}{i.variantLabel ? ` · ${i.variantLabel}` : ''}</p></div>
-                  <span className="font-display font-bold">{formatNaira(i.lineTotal)}</span>
+                  <div className="text-right">
+                    <span className="font-display font-bold">{formatNaira(i.lineTotal)}</span>
+                    {delivered && slugOf(i.productId) && (
+                      <Link href={`/products/${slugOf(i.productId)}#reviews`} className="mt-0.5 flex items-center justify-end gap-1 text-xs font-semibold text-brand hover:underline"><Star className="h-3.5 w-3.5" aria-hidden />Rate this item</Link>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
