@@ -20,6 +20,7 @@ import { Select } from '@/components/ui/select';
 import { listAdminCategories } from '@/lib/api/categories';
 import { deleteProduct, duplicateProduct, listAdminProducts, setProductStatus, stockState, type AdminProductFilter } from '@/lib/api/products';
 import { useRole } from '@/lib/role-context';
+import { MarginText } from '@/components/products/margin';
 
 const PAGE_SIZE = 15;
 const STATUS_VARIANT = { ACTIVE: 'success', DRAFT: 'warning', ARCHIVED: 'neutral' } as const;
@@ -70,7 +71,8 @@ function Products() {
     },
     { key: 'category', header: 'Category', hideOnMobile: true, cell: (p) => categories.data?.find((c) => c.id === p.categoryId)?.name ?? '—' },
     { key: 'price', header: 'Price', align: 'right', sortValue: (p) => p.price, cell: (p) => <span className="tabular-nums">{formatNaira(p.price)}</span> },
-    ...(canCost ? [{ key: 'cost', header: 'Cost', align: 'right' as const, hideOnMobile: true, sortValue: (p: Product) => p.costPrice ?? 0, cell: (p: Product) => <span className="tabular-nums text-muted-foreground">{p.costPrice ? formatNaira(p.costPrice) : '—'}</span> }] : []),
+    ...(canCost ? [{ key: 'cost', header: 'Cost', align: 'right' as const, hideOnMobile: true, sortValue: (p: Product) => p.costPrice ?? 0, cell: (p: Product) => <span className="tabular-nums text-muted-foreground">{p.costPrice ? formatNaira(p.costPrice) : '—'}</span> },
+      { key: 'margin', header: 'Margin', align: 'right' as const, hideOnMobile: true, sortValue: (p: Product) => (p.costPrice && p.price ? (p.price - p.costPrice) / p.price : -Infinity), cell: (p: Product) => (p.costPrice && p.price ? <MarginText price={p.price} cost={p.costPrice} /> : <span className="text-muted-foreground">—</span>) }] : []),
     {
       key: 'stock', header: 'Stock', align: 'right', sortValue: (p) => availableStock(p),
       cell: (p) => {

@@ -41,3 +41,7 @@ Two things to know before running any of these against a stack you start by hand
 ## Reviews (`reviews.mjs`)
 
 `npm run test:reviews` with the same environment as the delivery test (API, store, admin, a seeded catalogue and Super Admin). It delivers orders through the API, then checks in Chrome that: a signed-out visitor and a customer who has not received the product cannot review; a delivered order links to the review form; a rating is required; a posted review shows at once with a masked author; editing works; staff can find, hide, show and delete it; the product rating follows each change; and the audit log records the moderation. 11 checks.
+
+## Profit and margin (`profit.mjs`)
+
+`npm run test:profit` needs the API, the admin app, a seeded catalogue and Super Admin, and a database with no other paid orders (it checks exact figures). It places a paid order through the API (a 40% product, a product sold below cost, a product with no cost), then checks in Chrome that Analytics shows profit, margin and the coverage note, calls out the below-cost product, that the Products list has a Margin column, and that the product form shows profit per unit as you type and warns below cost. 7 checks.

@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { MarginNote } from '@/components/products/margin';
 
 const naira = (label: string) => z.number({ invalid_type_error: `${label} is required` }).min(0, `${label} cannot be negative`);
 
@@ -114,6 +115,8 @@ export function ProductForm({
   const existingVariantIds = new Set(product?.variants.map((v) => v.id));
   const name = watch('name');
   const variantValues = watch('variants');
+  const priceNaira = watch('price');
+  const costNaira = watch('costPrice');
   const hasVariants = variantValues.length > 0;
   const variantStockTotal = variantValues.reduce((s, x) => s + (Number.isFinite(x.stock) ? x.stock : 0), 0);
   // Invariant: with variants, product stock is always the sum of variant stock.
@@ -241,6 +244,7 @@ export function ProductForm({
                   <Input id="p-cost" type="number" step="0.01" inputMode="decimal" {...register('costPrice', { valueAsNumber: true })} />
                 </Field>
               )}
+              {canCost && <MarginNote price={priceNaira} cost={costNaira} hasVariants={hasVariants} />}
               <Field label="Stock on hand" htmlFor="p-stock" error={err('stock')} hint={product ? 'Change stock in Inventory (every change is logged)' : hasVariants ? 'Total of variant stock (edit the variants below)' : 'Opening quantity'}>
                 <Input id="p-stock" type="number" inputMode="numeric" readOnly={hasVariants || !!product} aria-invalid={!!errors.stock} {...register('stock', { valueAsNumber: true })} />
               </Field>

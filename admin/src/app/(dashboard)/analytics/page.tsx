@@ -15,7 +15,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs } from '@/components/ui/tabs';
-import { getAnalytics, type Ranked } from '@/lib/api/analytics';
+import { getAnalytics, getProfit, type Ranked } from '@/lib/api/analytics';
+import { useRole } from '@/lib/role-context';
 import { formatShortDate } from '@/lib/utils';
 
 type Range = '7' | '30';
@@ -48,7 +49,64 @@ function RankedCard({ title, rows, loading, csvName, unitLabel }: { title: strin
   );
 }
 
+/** Profit and margin, from the cost recorded when each order was placed. Only for staff who may see cost prices. */
+function Profit({ range }: { range: Range }) {
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['analytics-profit', range], queryFn: () => getProfit(Number(range) as 7 | 30), placeholderData: keepPreviousData });
+  if (error) return <ErrorState message={error.message} onRetry={() => refetch()} />;
+  const loading = isLoading || !data;
+  const rows = (list?: { key: string; label: string; profit: number; units: number; marginPct: number }[]) =>
+    (list ?? []).map((r) => ({ key: r.key, label: r.label, value: Math.abs(r.profit), display: `${r.profit < 0 ? '-' : ''}${formatNaira(Math.abs(r.profit))}`, sub: `${r.units} units · ${r.marginPct}% margin` }));
+
+  return (
+    <section aria-labelledby="profit-h" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="profit-h" className="text-lg font-semibold">Profit and margin</h2>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!data}
+          onClick={() => data && downloadCsv(`profit-by-product-${range}d.csv`, ['Product', 'Units', 'Sales (NGN)', 'Cost (NGN)', 'Profit (NGN)', 'Margin %'], data.topProducts.map((p) => [p.label, p.units, p.sales / 100, p.cost / 100, p.profit / 100, p.marginPct]))}
+        >
+          <Download /> Export profit
+        </Button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <KpiCard label="Profit" loading={loading} value={data && formatNaira(data.profit)} deltaPct={data?.profitDeltaPct} series={data?.series.map((d) => d.profit)} />
+        <KpiCard label="Margin" loading={loading} value={data && `${data.marginPct}%`} />
+        <KpiCard label="Cost of goods sold" loading={loading} value={data && formatNaira(data.cost)} />
+      </div>
+      {data && (
+        <p className="text-xs text-muted-foreground">
+          Counts {data.coveragePct}% of item sales ({formatNaira(data.sales)}). {data.uncostedSales > 0 ? `${formatNaira(data.uncostedSales)} of sales is left out because no cost price was recorded (older orders, variants, or products without a cost). ` : ''}
+          Discounts given ({formatNaira(data.discounts)}) and delivery fees are not subtracted.
+        </p>
+      )}
+      {data && data.belowCost.length > 0 && (
+        <div role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">
+          <p className="font-medium">Sold below cost in this period</p>
+          <ul className="mt-1 list-disc pl-5">
+            {data.belowCost.map((p) => <li key={p.key}>{p.label}: lost {formatNaira(-p.profit)} on {p.units} sold ({p.marginPct}% margin)</li>)}
+          </ul>
+        </div>
+      )}
+      <Card>
+        <CardHeader><CardTitle>Most profitable products</CardTitle></CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="space-y-3">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+          ) : data.topProducts.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No sales with a recorded cost in this period yet. Set a cost price on a product and the next sale will be counted.</p>
+          ) : (
+            <BarList label="Most profitable products" rows={rows(data.topProducts)} />
+          )}
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
 function Analytics() {
+  const { can } = useRole();
   const [range, setRange] = useState<Range>('30');
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['analytics', range], queryFn: () => getAnalytics(Number(range) as 7 | 30), placeholderData: keepPreviousData });
 
@@ -127,7 +185,8 @@ function Analytics() {
           </CardContent>
         </Card>
       </div>
-      <p className="text-xs text-muted-foreground">Breakdowns are computed from the sample orders in the demo data.</p>
+      {can('products.cost.read') && <Profit range={range} />}
+      <p className="text-xs text-muted-foreground">Figures count paid orders that still stand (cancelled and refunded orders are left out), by the day the order was placed in Lagos.</p>
     </div>
   );
 }
